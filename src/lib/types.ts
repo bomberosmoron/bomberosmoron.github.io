@@ -1,3 +1,5 @@
+import type { FeatureCollection } from 'geojson'
+
 export type ShiftType = 'dia' | 'noche'
 
 export type Funcion = 'encargado' | 'ayudante'
@@ -64,6 +66,15 @@ export interface Usuario extends Partial<Perfil> {
 }
 
 // ---------- HidraMap ----------
+/** Capa de referencia del mapa (jurisdicción, destacamentos). Cada elemento usa las propiedades
+ *  nombre, clase ('zona' | 'destacamento') y color. */
+export interface CapaMapa {
+  id: string
+  nombre: string
+  orden: number
+  geojson: FeatureCollection
+}
+
 export type TipoHidrante = '63' | '114'
 export type EstadoHidrante = 'Operativo' | 'No operativo' | 'No se encuentra'
 
@@ -170,6 +181,8 @@ export interface Api {
   /** Sube la foto y guarda la carga. Devuelve el ID del hidrante. */
   guardarHidrante(c: NuevaCarga): Promise<string>
   importarHidrantes(filas: FilaImportada[]): Promise<number>
+  /** Capas de referencia del mapa (jurisdicción, destacamentos) */
+  listCapas(): Promise<CapaMapa[]>
 
   fiestasEstado(): Promise<FiestasEstado>
   fiestasReservar(guardia: string, familiares: number): Promise<void>

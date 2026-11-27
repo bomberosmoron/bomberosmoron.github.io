@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import type { AppRol, EstadoHidrante, Hidrante, TipoHidrante } from '../lib/types'
+import type { AppRol, CapaMapa, EstadoHidrante, Hidrante, TipoHidrante } from '../lib/types'
 import { MapaHidrantes, MiniMapa } from './Mapa'
 import {
   ANTIGUEDAD_MAX_MS, COLOR_ESTADO, ESTADOS, PRECISION_MAX, TIPOS,
@@ -275,6 +275,12 @@ function VerMapa({ admin }: { admin: boolean }) {
   const [estados, setEstados] = useState<EstadoHidrante[]>(ESTADOS)
   const [tipo, setTipo] = useState<TipoHidrante | 'todos'>('todos')
   const [sel, setSel] = useState<Hidrante | null>(null)
+  const [capas, setCapas] = useState<CapaMapa[]>([])
+  const [verCapas, setVerCapas] = useState(true)
+
+  useEffect(() => {
+    api.listCapas().then(setCapas).catch(() => setCapas([]))
+  }, [])
 
   const visibles = useMemo(
     () => (items ?? []).filter((h) => estados.includes(h.estado) && (tipo === 'todos' || h.tipo === tipo)),
@@ -293,6 +299,13 @@ function VerMapa({ admin }: { admin: boolean }) {
             </button>
           ))}
         </div>
+        {capas.length > 0 && (
+          <div className="chips" role="group" aria-label="Capas del mapa">
+            <button className="chip" aria-pressed={verCapas} onClick={() => setVerCapas((v) => !v)}>
+              <span className="dot hm-dot-zona" aria-hidden="true" /> Jurisdicción y destacamentos
+            </button>
+          </div>
+        )}
         <div className="chips" role="group" aria-label="Tipo">
           {(['todos', ...TIPOS] as const).map((t) => (
             <button key={t} className="chip" aria-pressed={tipo === t} onClick={() => setTipo(t)}>{t === 'todos' ? 'Todos los tipos' : `Tipo ${t}`}</button>
@@ -301,7 +314,7 @@ function VerMapa({ admin }: { admin: boolean }) {
       </div>
       {error && <p className="msg error">{error}</p>}
       <div className="hm-map-wrap">
-        <MapaHidrantes items={visibles} onSelect={onSelect} foco={sel} />
+        <MapaHidrantes items={visibles} onSelect={onSelect} foco={sel} capas={capas} verCapas={verCapas} />
         {!items && !error && <p className="hm-map-msg">Cargando hidrantes…</p>}
       </div>
       <p className="muted small">{items ? `${visibles.length} de ${items.length} hidrantes en el mapa. Tocá uno para ver la foto y los datos.` : ''}</p>

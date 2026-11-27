@@ -4,7 +4,7 @@ Web única del cuartel. Se entra una sola vez con **legajo y clave**, y desde la
 
 - **Guardias**: carga de guardias diurnas y nocturnas del mes siguiente, calendario imprimible, encargado y ayudante.
 - **Guardias de Fiestas**: anotarse en Nochebuena, Navidad, Fin de Año y Año Nuevo con la cantidad de familiares; la jefatura ve totales y detalle, exporta y abre o cierra la anotación.
-- **HidraMap**: relevamiento de hidrantes con foto y GPS, mapa de todos los hidrantes y "Mis cargas". Los administradores importan el historial y exportan a Google My Maps.
+- **HidraMap**: relevamiento de hidrantes con foto y GPS, mapa de todos los hidrantes con la jurisdicción y los destacamentos, y "Mis cargas". Los administradores importan el historial y exportan a Google My Maps.
 
 Funciona sobre **GitHub Pages** (la web) y **Supabase** (login, base de datos, fotos y tiempo real), todo en planes gratis.
 
@@ -34,6 +34,7 @@ En Supabase, **SQL Editor**, ejecutá en orden (las migraciones 001 a 005 ya est
 1. `supabase/migrations/006_plataforma.sql`: login único y permisos por app.
 2. `supabase/migrations/007_hidramap.sql`: HidraMap (tabla de hidrantes y carpeta de fotos "hidrantes").
 3. `supabase/migrations/008_fiestas.sql`: Guardias de Fiestas, temporada 2026/2027. Para el año siguiente, cambiá las fechas al principio del archivo y vaciá la tabla `fiestas_reservas`.
+4. `supabase/migrations/009_hidramap_capas.sql`: capas de referencia del mapa de HidraMap (jurisdicción y destacamentos, tomadas del mapa de Google My Maps "HIDRANTES BVM 2026").
 
 La migración hace esto:
 - Las cuentas que ya existían quedan **activas** y con acceso a **Guardias**.
@@ -109,6 +110,6 @@ src/
   fiestas/           Guardias de Fiestas: anotarme, resumen de la jefatura
   lib/api.ts         conexión con Supabase (y modo demostración)
 supabase/
-  migrations/        001 a 008
+  migrations/        001 a 009
   functions/         envío del mail de Guardias (pendiente de configurar con Brevo)
 ```

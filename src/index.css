@@ -641,3 +641,12 @@ a.btn { display: grid; place-items: center; text-decoration: none; color: var(--
 .fi-det li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 .fi-det li .muted { grid-column: 1; }
 .fi-det li .fi-num { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; }
+
+/* ---------- HidraMap: capas de referencia (jurisdicción y destacamentos) ---------- */
+.hm-dot-zona { background: linear-gradient(90deg, #f9a825 0 33%, #7cb342 33% 66%, #a52714 66%); }
+.hm-dest { width: 0; height: 0; }
+.hm-dest > span {
+  position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+  background: #b3122b; color: #fff; border: 2px solid #fff; border-radius: 7px;
+  padding: 2px 7px; font: 600 12px/1.3 var(--body); box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}

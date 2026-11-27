@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Hidrante } from '../lib/types'
+import type { CapaMapa, Hidrante } from '../lib/types'
 import { COLOR_ESTADO } from './util'
 
 const CUARTEL: [number, number] = [-34.6505, -58.6195] // Morón
+
+const escapar = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 function base(el: HTMLElement, interactivo: boolean) {
   const map = L.map(el, {
@@ -52,15 +54,23 @@ export function MiniMapa({ lat, lng, precision }: { lat: number | null; lng: num
 }
 
 /** Mapa de todos los hidrantes */
-export function MapaHidrantes({ items, onSelect, foco }: { items: Hidrante[]; onSelect: (h: Hidrante) => void; foco?: Hidrante | null }) {
+export function MapaHidrantes({
+  items, onSelect, foco, capas = [], verCapas = true,
+}: { items: Hidrante[]; onSelect: (h: Hidrante) => void; foco?: Hidrante | null; capas?: CapaMapa[]; verCapas?: boolean }) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const capa = useRef<L.LayerGroup | null>(null)
+  const referencia = useRef<L.LayerGroup | null>(null)
   const primera = useRef(true)
+  const hayItems = useRef(false)
 
   useEffect(() => {
     if (!el.current) return
     map.current = base(el.current, true)
+    // Las capas de referencia van en un panel propio, debajo de los hidrantes
+    const pane = map.current.createPane('referencia')
+    pane.style.zIndex = '350'
+    referencia.current = L.layerGroup().addTo(map.current)
     capa.current = L.layerGroup().addTo(map.current)
     return () => {
       map.current?.remove()
@@ -76,11 +86,43 @@ export function MapaHidrantes({ items, onSelect, foco }: { items: Hidrante[]; on
         .on('click', () => onSelect(h))
         .addTo(capa.current)
     }
+    hayItems.current = items.length > 0
     if (primera.current && items.length) {
       map.current.fitBounds(L.latLngBounds(items.map((h) => [h.lat, h.lng] as [number, number])), { padding: [24, 24], maxZoom: 16 })
       primera.current = false
     }
   }, [items, onSelect])
+
+  // Jurisdicción, destacamentos y otras capas de referencia
+  useEffect(() => {
+    if (!map.current || !referencia.current) return
+    referencia.current.clearLayers()
+    if (!verCapas || capas.length === 0) return
+    const grupo = L.featureGroup()
+    for (const c of capas) {
+      L.geoJSON(c.geojson, {
+        pane: 'referencia',
+        style: (f) => {
+          const color = (f?.properties?.color as string | undefined) ?? '#b3122b'
+          return { color, weight: 3, opacity: 0.9, fillColor: color, fillOpacity: 0.07 }
+        },
+        pointToLayer: (f, latlng) =>
+          L.marker(latlng, {
+            icon: L.divIcon({ className: 'hm-dest', html: `<span>${escapar(String(f.properties?.nombre ?? ''))}</span>`, iconSize: [0, 0] }),
+            keyboard: false,
+          }),
+        onEachFeature: (f, layer) => {
+          if (f.geometry.type !== 'Point' && f.properties?.nombre) layer.bindTooltip(String(f.properties.nombre), { sticky: true })
+        },
+      }).addTo(grupo)
+    }
+    grupo.addTo(referencia.current)
+    // Sin hidrantes cargados, el mapa arranca mostrando toda la jurisdicción
+    if (primera.current && !hayItems.current) {
+      const b = grupo.getBounds()
+      if (b.isValid()) map.current.fitBounds(b, { padding: [16, 16] })
+    }
+  }, [capas, verCapas])
 
   useEffect(() => {
     if (foco && map.current) map.current.setView([foco.lat, foco.lng], Math.max(map.current.getZoom(), 17))

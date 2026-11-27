@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
-import type { Api, AppId, AppRol, CalEntry, Count, Estado, FiestaDetalle, FiestaGuardia, Funcion, Hidrante, MiPerfil, Mine, Permisos, Rol, Shift, ShiftType, Usuario } from './types'
+import type { Api, AppId, AppRol, CalEntry, CapaMapa, Count, Estado, FiestaDetalle, FiestaGuardia, Funcion, Hidrante, MiPerfil, Mine, Permisos, Rol, Shift, ShiftType, Usuario } from './types'
 import { MAX_POR_GUARDIA, MAX_POR_PERSONA, MINUTOS_RETENCION } from '../config'
 import { key, monthDays, monthEndISO, nextMonthISO } from './dates'
+import { JURISDICCION_DEMO } from '../hidramap/jurisdiccionDemo'
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -235,6 +236,11 @@ function supabaseApi(url: string, anonKey: string): Api {
         total += (data as number) ?? 0
       }
       return total
+    },
+    async listCapas() {
+      const { data, error } = await sb.from('hidramap_capas').select('id, nombre, orden, geojson').order('orden')
+      fail(error)
+      return (data ?? []) as CapaMapa[]
     },
   }
 }
@@ -608,6 +614,10 @@ function demoApi(): Api {
         n++
       }
       return n
+    },
+    async listCapas() {
+      await wait(200)
+      return [{ id: 'jurisdiccion', nombre: 'Jurisdicción y destacamentos', orden: 1, geojson: JURISDICCION_DEMO }]
     },
     async setFuncion(date, type, funcion, userId) {
       await wait(200)
