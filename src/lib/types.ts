@@ -133,9 +133,11 @@ export interface FiestasEstado {
 
 export interface FiestaDetalle {
   guardia_id: string
+  apellido: string
   nombre: string
   legajo: string | null
   dependencia: string | null
+  email: string | null
   familiares: number
   updated_at: string
 }
