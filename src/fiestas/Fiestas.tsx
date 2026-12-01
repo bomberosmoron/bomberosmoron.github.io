@@ -13,6 +13,8 @@ const fechaLarga = (iso: string) => {
 const franja = (f: string) => (f === 'noche' ? 'noche' : 'día')
 const personas = (n: number) => (n === 1 ? '1 persona' : `${n} personas`)
 const familiaresTxt = (n: number) => (n === 0 ? 'sin familiares' : n === 1 ? 'con 1 familiar' : `con ${n} familiares`)
+/** Hoy en Argentina, YYYY-MM-DD (la base usa el mismo criterio para no dejar tocar guardias pasadas) */
+const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
 
 export type VistaFiestas = 'anotarme' | 'resumen'
 
@@ -86,6 +88,10 @@ function Anotarme() {
         setToast(`Cancelaste tu anotación en ${hoja.g.nombre}.`)
       } else {
         const ya = estado?.mias[hoja.g.id] !== undefined
+        if (ya && estado?.mias[hoja.g.id] === cant) {
+          setHoja(null) // no cambió nada: no hace falta guardar
+          return
+        }
         await api.fiestasReservar(hoja.g.id, cant)
         setToast(ya ? `Actualizado: vas a ${hoja.g.nombre} ${familiaresTxt(cant)}.` : `Te anotaste en ${hoja.g.nombre} ${familiaresTxt(cant)}.`)
       }
@@ -99,12 +105,7 @@ function Anotarme() {
   }
 
   const mias = useMemo(() => (estado ? estado.guardias.filter((g) => estado.mias[g.id] !== undefined) : []), [estado])
-  const whatsapp = useMemo(() => {
-    if (!mias.length || !estado) return ''
-    const lineas = mias.map((g) => `- ${g.nombre} (${fechaLarga(g.fecha)}, ${franja(g.franja)}) ${familiaresTxt(estado.mias[g.id])}`)
-    const txt = `Bomberos Voluntarios de Morón, Guardias de Fiestas.\nMe anoté en:\n${lineas.join('\n')}`
-    return `https://wa.me/?text=${encodeURIComponent(txt)}`
-  }, [mias, estado])
+  const hoy = hoyAR()
 
   if (error) return <p className="msg error">{error}</p>
   if (!estado) return <p className="muted">Cargando…</p>
@@ -121,6 +122,8 @@ function Anotarme() {
         {estado.guardias.map((g) => {
           const mia = estado.mias[g.id]
           const anotado = mia !== undefined
+          const pasada = g.fecha < hoy
+          const bloqueada = !estado.abierta || pasada
           return (
             <li key={g.id} className={`fi-card ${anotado ? 'mine' : ''}`}>
               <div className="fi-head">
@@ -132,14 +135,15 @@ function Anotarme() {
                 {g.bomberos === 1 ? '1 bombero anotado' : `${g.bomberos} bomberos anotados`}, {personas(g.bomberos + g.familiares)} en total
               </p>
               {anotado && <p className="fi-mine">Vas {familiaresTxt(mia)}.</p>}
+              {pasada && <p className="muted small">Esta guardia ya pasó.</p>}
               <div className="fi-actions">
                 {anotado ? (
                   <>
-                    <button className="btn" disabled={!estado.abierta} onClick={() => abrir(g, 'familiares')}>Cambiar familiares</button>
-                    <button className="btn danger" disabled={!estado.abierta} onClick={() => abrir(g, 'cancelar')}>Cancelar</button>
+                    <button className="btn" disabled={bloqueada} onClick={() => abrir(g, 'familiares')}>Cambiar familiares</button>
+                    <button className="btn danger" disabled={bloqueada} onClick={() => abrir(g, 'cancelar')}>Cancelar</button>
                   </>
                 ) : (
-                  <button className="btn primary fi-go" disabled={!estado.abierta} onClick={() => abrir(g, 'familiares')}>Anotarme</button>
+                  <button className="btn primary fi-go" disabled={bloqueada} onClick={() => abrir(g, 'familiares')}>Anotarme</button>
                 )}
               </div>
             </li>
@@ -147,12 +151,7 @@ function Anotarme() {
         })}
       </ul>
 
-      {mias.length > 0 && (
-        <div className="fi-share">
-          <p className="muted small">Podés mandarte o mandarle a alguien el detalle de tus guardias por WhatsApp.</p>
-          <a className="btn wide fi-wa" href={whatsapp} target="_blank" rel="noreferrer">Compartir por WhatsApp</a>
-        </div>
-      )}
+      {mias.length > 0 && <p className="muted small">Estás anotado en {mias.length === 1 ? '1 guardia' : `${mias.length} guardias`}.</p>}
 
       {hoja && (
         <div className="sheet-backdrop" onClick={() => setHoja(null)}>
@@ -248,7 +247,10 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
       const s = String(v ?? '')
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
     }
-    const rows = [['Guardia', 'Bombero', 'Legajo', 'Dependencia', 'Familiares', 'Total personas'], ...detalle.map((d) => [nombre(d.guardia_id), d.nombre, d.legajo, d.dependencia, d.familiares, d.familiares + 1])]
+    const rows = [
+      ['Guardia', 'Apellido', 'Nombre', 'Legajo', 'Dependencia', 'Mail', 'Familiares', 'Total personas', 'Última modificación'],
+      ...detalle.map((d) => [nombre(d.guardia_id), d.apellido, d.nombre, d.legajo, d.dependencia, d.email, d.familiares, d.familiares + 1, new Date(d.updated_at).toLocaleString('es-AR')]),
+    ]
     descargar('guardias-de-fiestas.csv', '﻿' + rows.map((r) => r.map(cell).join(',')).join('\n'), 'text/csv;charset=utf-8')
   }
 
@@ -301,8 +303,8 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
             ) : (
               <ul>
                 {lista.map((d) => (
-                  <li key={d.nombre + d.legajo}>
-                    <span>{d.nombre}</span>
+                  <li key={`${d.legajo}-${d.email}`}>
+                    <span>{d.apellido}{d.nombre ? `, ${d.nombre}` : ''}</span>
                     <span className="muted small">{d.legajo}, {d.dependencia}</span>
                     <span className="fi-num">{familiaresTxt(d.familiares)}</span>
                   </li>
