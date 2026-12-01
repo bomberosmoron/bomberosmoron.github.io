@@ -203,6 +203,7 @@ function supabaseApi(url: string, anonKey: string): Api {
       ])
       fail(res.error)
       fail(mias.error)
+      fail(cfg.error)
       return {
         guardias: (res.data ?? []) as FiestaGuardia[],
         mias: Object.fromEntries(((mias.data ?? []) as { guardia_id: string; familiares: number }[]).map((r) => [r.guardia_id, r.familiares])),
@@ -291,7 +292,8 @@ function demoApi(): Api {
   const fiestasOtros: FiestaDetalle[] = []
   DEMO_PERSONAL.slice(0, 34).forEach((n, i) => {
     const g = fiestas[i % 4]
-    fiestasOtros.push({ guardia_id: g.id, nombre: n, legajo: `147/${300 + i}`, dependencia: ['CM', 'Dto 1', 'Dto 2'][i % 3], familiares: (i * 7) % 5, updated_at: new Date(Date.now() - i * 3_600_000).toISOString() })
+    const [apellido, inicial] = n.split(' ')
+    fiestasOtros.push({ guardia_id: g.id, apellido, nombre: inicial ?? '', legajo: `147/${300 + i}`, dependencia: ['CM', 'Dto 1', 'Dto 2'][i % 3], email: `bombero${300 + i}@ejemplo.com`, familiares: (i * 7) % 5, updated_at: new Date(Date.now() - i * 3_600_000).toISOString() })
   })
   const fiestasMias: Record<string, number> = {}
   let fiestasAbierta = true
@@ -587,8 +589,8 @@ function demoApi(): Api {
     },
     async fiestasDetalle() {
       await wait(300)
-      const mias = Object.entries(fiestasMias).map(([g, n]) => ({ guardia_id: g, nombre: miNombre, legajo: miPerfil.legajo ?? null, dependencia: miPerfil.dependencia ?? null, familiares: n, updated_at: new Date().toISOString() }))
-      return [...fiestasOtros, ...mias].sort((a, b) => fiestas.findIndex((g) => g.id === a.guardia_id) - fiestas.findIndex((g) => g.id === b.guardia_id) || a.nombre.localeCompare(b.nombre, 'es'))
+      const mias = Object.entries(fiestasMias).map(([g, n]) => ({ guardia_id: g, apellido: miPerfil.apellido ?? 'Demo', nombre: miPerfil.nombre ?? '', legajo: miPerfil.legajo ?? null, dependencia: miPerfil.dependencia ?? null, email: miPerfil.email, familiares: n, updated_at: new Date().toISOString() }))
+      return [...fiestasOtros, ...mias].sort((a, b) => fiestas.findIndex((g) => g.id === a.guardia_id) - fiestas.findIndex((g) => g.id === b.guardia_id) || a.apellido.localeCompare(b.apellido, 'es') || a.nombre.localeCompare(b.nombre, 'es'))
     },
     async fiestasSetAbierta(b) {
       await wait(200)
