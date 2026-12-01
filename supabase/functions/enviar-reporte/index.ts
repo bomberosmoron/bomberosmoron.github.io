@@ -27,12 +27,24 @@ const fecha = (iso: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+// Clave pública del proyecto: la anon (legacy) o, si no está, la publishable nueva
+const clavePublica = () => {
+  const anon = Deno.env.get('SUPABASE_ANON_KEY')
+  if (anon) return anon
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}')
+    return (keys.default ?? Object.values(keys)[0]) as string
+  } catch {
+    return ''
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
 
   try {
     // Cliente con la sesión de quien llama: solo puede leer sus propias guardias
-    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, clavePublica(), {
       global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
     })
 
