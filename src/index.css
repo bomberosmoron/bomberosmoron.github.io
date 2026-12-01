@@ -632,6 +632,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; color: var(--
 .fi-table tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 600; }
 .fi-table .fi-num { text-align: right; }
 .fi-nowrap { white-space: nowrap; }
+.fi-sub { font-size: 1.3rem; margin: 6px 0 -6px; }
+.fi-block { display: block; }
 @media (max-width: 420px) {
   .fi-table th, .fi-table td { padding: 8px 4px; font-size: 0.85rem; }
   .fi-table thead th { font-size: 0.75rem; }
