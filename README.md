@@ -3,7 +3,7 @@
 Web única del cuartel. Se entra una sola vez con **legajo y clave**, y desde la pantalla de inicio se elige la app:
 
 - **Guardias**: carga de guardias diurnas y nocturnas del mes siguiente, calendario imprimible, encargado y ayudante.
-- **Guardias de Fiestas**: anotarse en Nochebuena, Navidad, Fin de Año y Año Nuevo con la cantidad de familiares; la jefatura ve totales y detalle, exporta y abre o cierra la anotación.
+- **Guardias de Fiestas**: anotarse en Nochebuena, Navidad, Fin de Año y Año Nuevo con la cantidad de familiares. La jefatura ve totales y detalle, exporta y abre o cierra la anotación.
 - **HidraMap**: relevamiento de hidrantes con foto y GPS, mapa de todos los hidrantes con la jurisdicción y los destacamentos, y "Mis cargas". Los administradores importan el historial y exportan a Google My Maps.
 
 Funciona sobre **GitHub Pages** (la web) y **Supabase** (login, base de datos, fotos y tiempo real), todo en planes gratis.
@@ -35,6 +35,7 @@ En Supabase, **SQL Editor**, ejecutá en orden (las migraciones 001 a 005 ya est
 2. `supabase/migrations/007_hidramap.sql`: HidraMap (tabla de hidrantes y carpeta de fotos "hidrantes").
 3. `supabase/migrations/008_fiestas.sql`: Guardias de Fiestas, temporada 2026/2027. Para el año siguiente, cambiá las fechas al principio del archivo y vaciá la tabla `fiestas_reservas`.
 4. `supabase/migrations/009_hidramap_capas.sql`: capas de referencia del mapa de HidraMap (jurisdicción y destacamentos, tomadas del mapa de Google My Maps "HIDRANTES BVM 2026").
+5. `supabase/migrations/010_fiestas_revision.sql`: Guardias de Fiestas, nombres completos en el detalle y la planilla, solo cuentas activas en los totales y sin cambios en guardias que ya pasaron.
 
 La migración hace esto:
 - Las cuentas que ya existían quedan **activas** y con acceso a **Guardias**.
@@ -82,6 +83,35 @@ Las fotos nuevas se guardan en Supabase Storage. El plan gratis tiene 1 GB, y ca
 3. Cuando cierre la anotación, tocar **Cerrar la anotación**: desde ese momento nadie puede anotarse, cambiar ni cancelar.
 4. La Web App vieja de Apps Script y su planilla se pueden dejar de usar.
 
+### 7. Mails (Brevo)
+Los mails salen por **Brevo** (gratis, 300 mails por día) desde dos funciones de Supabase:
+- `enviar-reporte`: el reporte de **Guardias** al confirmar el mes.
+- `fiestas-aviso`: preparada para mandar el detalle de **Guardias de Fiestas** en cada anotación. **Hoy la app no la usa**; para activarla hay que volver a llamarla desde `src/fiestas/Fiestas.tsx`.
+
+**Brevo**
+1. Creá una cuenta gratis en [brevo.com](https://www.brevo.com) con el mail del cuartel.
+2. En la sección **Senders** (remitentes), agregá `bomberosvoluntariosmoron@gmail.com` y confirmalo desde el mail que te llega.
+3. En **SMTP & API > API Keys**, generá una API key y copiala.
+
+Brevo no puede autenticar direcciones de Gmail, así que en el mail el remitente aparece con una dirección de Brevo (`…@brevosend.com`) y el nombre "Bomberos Voluntarios de Morón". Las respuestas llegan igual al Gmail del cuartel. Si algún día el cuartel tiene dominio propio, conviene autenticarlo en Brevo y usar un remitente de ese dominio.
+
+**Supabase**
+1. En **Edge Functions > Secrets**, cargá (sirven para las dos funciones):
+
+| Secreto | Valor |
+|---|---|
+| `BREVO_API_KEY` | la API key de Brevo |
+| `REMITENTE_EMAIL` | `bomberosvoluntariosmoron@gmail.com` |
+| `REMITENTE_NOMBRE` | `Bomberos Voluntarios de Morón` |
+| `COPIA_EMAIL` | opcional, solo Guardias: copia oculta de cada reporte. Cada copia cuenta como un mail más en el cupo de Brevo. |
+
+2. Las dos funciones ya están desplegadas en Supabase (1/12/2026). Si hay que volver a hacerlo: **Edge Functions > Deploy a new function > Via Editor**, con el nombre exacto de la carpeta y el contenido de su `index.ts`.
+3. Probá: confirmá guardias del mes en **Guardias**. Si no llega el reporte, en **Edge Functions > enviar-reporte > Logs** está el motivo:
+   - `Brevo respondió 401` o un error sin clave: revisá el paso 1.
+   - `Brevo respondió 400` con "sender": el remitente no está confirmado en Brevo.
+   - Si la llamada ni siquiera aparece en los logs y el navegador muestra un error 401 "Invalid JWT", desactivá **Verify JWT** (o "Enforce JWT verification") en los ajustes de la función. Es seguro: la función igual comprueba la sesión de quien llama.
+4. Si no llega, que la persona revise **Spam** y **Promociones**, y marque el mail como "No es spam".
+
 ## Accesos directos
 La dirección admite `#guardias`, `#calendario`, `#fiestas`, `#fiestas-resumen`, `#hidramap`, `#hidramap-mapa`, `#hidramap-mias`, `#usuarios` y `#cuenta`. Por ejemplo, `https://bomberomoron.github.io/#guardias` abre Guardias directamente después de ingresar.
 
@@ -110,6 +140,6 @@ src/
   fiestas/           Guardias de Fiestas: anotarme, resumen de la jefatura
   lib/api.ts         conexión con Supabase (y modo demostración)
 supabase/
-  migrations/        001 a 009
-  functions/         envío del mail de Guardias (pendiente de configurar con Brevo)
+  migrations/        001 a 010
+  functions/         mails por Brevo: enviar-reporte (Guardias) y fiestas-aviso (Fiestas)
 ```
