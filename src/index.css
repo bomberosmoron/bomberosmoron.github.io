@@ -620,9 +620,6 @@ a.btn { display: grid; place-items: center; text-decoration: none; color: var(--
 .fi-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 10px; }
 .fi-actions .btn { flex: 1; }
 .fi-go { background: var(--fiesta) !important; border-color: var(--fiesta) !important; color: #fff !important; }
-.fi-share { display: grid; gap: 6px; }
-.fi-share p { margin: 0; }
-.fi-wa, a.btn.fi-wa { background: #1f9d55; border-color: #1f9d55; color: #fff; }
 .fi-q { font-weight: 600; margin: 4px 0 0 !important; }
 .fi-stepper { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; gap: 10px; }
 .fi-stepper .btn { font-size: 1.6rem; min-height: 56px; padding: 0; }
@@ -635,6 +632,10 @@ a.btn { display: grid; place-items: center; text-decoration: none; color: var(--
 .fi-table tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 600; }
 .fi-table .fi-num { text-align: right; }
 .fi-nowrap { white-space: nowrap; }
+@media (max-width: 420px) {
+  .fi-table th, .fi-table td { padding: 8px 4px; font-size: 0.85rem; }
+  .fi-table thead th { font-size: 0.75rem; }
+}
 .fi-det { border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); padding: 10px 14px; }
 .fi-det summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
 .fi-det ul { list-style: none; margin: 8px 0 0; padding: 0; }
