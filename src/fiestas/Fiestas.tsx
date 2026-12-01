@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
-import type { AppRol, FiestaDetalle, FiestaGuardia, FiestasEstado } from '../lib/types'
+import type { AppRol, Dependencia, FiestaDetalle, FiestaGuardia, FiestasEstado } from '../lib/types'
 import { descargar } from '../hidramap/util'
+import { DEPENDENCIAS } from '../ProfileFields'
 
 const MAX_FAMILIARES = 10
 
@@ -202,6 +203,7 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [dep, setDep] = useState<Dependencia | 'todas'>('todas')
 
   const load = useCallback(async () => {
     try {
@@ -243,13 +245,16 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
   function exportar() {
     if (!detalle || !estado) return
     const nombre = (id: string) => estado.guardias.find((g) => g.id === id)?.nombre ?? id
+    const orden = (id: string) => estado.guardias.findIndex((g) => g.id === id)
     const cell = (v: unknown) => {
       const s = String(v ?? '')
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
     }
     const rows = [
       ['Guardia', 'Apellido', 'Nombre', 'Legajo', 'Dependencia', 'Mail', 'Familiares', 'Total personas', 'Última modificación'],
-      ...detalle.map((d) => [nombre(d.guardia_id), d.apellido, d.nombre, d.legajo, d.dependencia, d.email, d.familiares, d.familiares + 1, new Date(d.updated_at).toLocaleString('es-AR')]),
+      ...[...detalle]
+        .sort((a, b) => orden(a.guardia_id) - orden(b.guardia_id) || (a.dependencia ?? '').localeCompare(b.dependencia ?? '') || a.apellido.localeCompare(b.apellido, 'es'))
+        .map((d) => [nombre(d.guardia_id), d.apellido, d.nombre, d.legajo, d.dependencia, d.email, d.familiares, d.familiares + 1, new Date(d.updated_at).toLocaleString('es-AR')]),
     ]
     descargar('guardias-de-fiestas.csv', '﻿' + rows.map((r) => r.map(cell).join(',')).join('\n'), 'text/csv;charset=utf-8')
   }
@@ -259,6 +264,10 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
   const totB = estado.guardias.reduce((a, g) => a + g.bomberos, 0)
   const totF = estado.guardias.reduce((a, g) => a + g.familiares, 0)
 
+  // Cobertura: cuántos bomberos de cada dependencia hay en cada guardia
+  const de = (g: string, d: Dependencia) => detalle.filter((x) => x.guardia_id === g && x.dependencia === d)
+  const sinDep = detalle.filter((x) => !x.dependencia || !DEPENDENCIAS.includes(x.dependencia as Dependencia)).length
+
   return (
     <section className="fi-body">
       <div className={`enc-status ${estado.abierta ? 'ok' : 'pending'}`}>
@@ -267,6 +276,30 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
       </div>
       {msg && <p className="msg ok" role="status">{msg}</p>}
 
+      <h2 className="fi-sub">Cobertura por cuartel</h2>
+      <p className="muted small">Bomberos anotados de cada dependencia en cada guardia. Entre paréntesis, sus familiares.</p>
+      <div className="sheet-scroll fi-table-wrap">
+        <table className="fi-table fi-cob">
+          <thead>
+            <tr><th>Guardia</th>{DEPENDENCIAS.map((d) => <th key={d} className="fi-num">{d}</th>)}</tr>
+          </thead>
+          <tbody>
+            {estado.guardias.map((g) => (
+              <tr key={g.id}>
+                <td>{g.nombre}<span className="muted small fi-block">{g.fecha.slice(8, 10)}/{g.fecha.slice(5, 7)}, {franja(g.franja)}</span></td>
+                {DEPENDENCIAS.map((d) => {
+                  const l = de(g.id, d)
+                  const fam = l.reduce((a, x) => a + x.familiares, 0)
+                  return <td key={d} className="fi-num"><strong>{l.length}</strong>{fam > 0 && <span className="muted small"> (+{fam})</span>}</td>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {sinDep > 0 && <p className="muted small">{sinDep === 1 ? '1 anotación es' : `${sinDep} anotaciones son`} de cuentas sin dependencia cargada: no entran en esta tabla.</p>}
+
+      <h2 className="fi-sub">Total general</h2>
       <div className="sheet-scroll fi-table-wrap">
         <table className="fi-table">
           <thead>
@@ -291,15 +324,21 @@ function Resumen({ adminPlataforma }: { adminPlataforma: boolean }) {
         {adminPlataforma && <button className="btn" disabled={busy} onClick={habilitar}>Habilitar a todas las cuentas activas</button>}
       </div>
 
+      <h2 className="fi-sub">Quiénes van</h2>
+      <div className="chips" role="group" aria-label="Filtrar por dependencia">
+        {(['todas', ...DEPENDENCIAS] as const).map((d) => (
+          <button key={d} className="chip" aria-pressed={dep === d} onClick={() => setDep(d)}>{d === 'todas' ? 'Todas' : d}</button>
+        ))}
+      </div>
       {estado.guardias.map((g) => {
-        const lista = detalle.filter((d) => d.guardia_id === g.id)
+        const lista = detalle.filter((d) => d.guardia_id === g.id && (dep === 'todas' || d.dependencia === dep))
         return (
           <details key={g.id} className="fi-det">
             <summary>
               <strong>{g.nombre}</strong> <span className="muted small">{lista.length === 1 ? '1 bombero' : `${lista.length} bomberos`}</span>
             </summary>
             {lista.length === 0 ? (
-              <p className="muted small">Nadie se anotó todavía.</p>
+              <p className="muted small">{dep === 'todas' ? 'Nadie se anotó todavía.' : `Nadie de ${dep} se anotó todavía.`}</p>
             ) : (
               <ul>
                 {lista.map((d) => (
