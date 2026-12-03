@@ -4,7 +4,7 @@ import type { AppRol, Dependencia, FiestaDetalle, FiestaGuardia, FiestasEstado }
 import { descargar } from '../hidramap/util'
 import { DEPENDENCIAS } from '../ProfileFields'
 
-const MAX_FAMILIARES = 10
+const MAX_FAMILIARES = 5
 
 const fechaLarga = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
