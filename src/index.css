@@ -214,19 +214,20 @@ h2 { font-size: 1.6rem; margin-bottom: 0.4rem; }
   * { animation: none !important; transition: none !important; }
 }
 
-/* ---------- Calendario imprimible: planilla de una hoja ---------- */
+/* ---------- Calendario imprimible (copia la planilla de Excel) ---------- */
+/* La hoja se ve siempre como papel, en tema claro u oscuro. */
 :root {
-  --pl-ink: #15233b;
-  --pl-grid: #d5d9e0;
-  --pl-dia: #fbefd3;
-  --pl-dia-ink: #6b4200;
-  --pl-noche: #e3e6f5;
-  --pl-noche-cell: #f1f3fa;
-  --pl-noche-ink: #2e2a8a;
-  --pl-vac: #f4a340;
-  --pl-enc: #b3122b;
-  --pl-ayte: #1d4ed8;
-  --pl-hh: #9a5b00;
+  --xl-ink: #000000;
+  --xl-paper: #ffffff;
+  --xl-grid: #000000;
+  --xl-title: #c0c0c0;
+  --xl-days: #ffff00;
+  --xl-shifts: #ff6600;
+  --xl-num: #808080;
+  --xl-of: #7030a0;
+  --xl-enc: #e00000;
+  --xl-ayte: #0070c0;
+  --xl-chofer: #00a050;
   --rh: 4mm;
 }
 .cal-shell { padding: 12px max(16px, env(safe-area-inset-right, 0px)) 32px max(16px, env(safe-area-inset-left, 0px)); }
@@ -245,42 +246,28 @@ h2 { font-size: 1.6rem; margin-bottom: 0.4rem; }
   .cal-actions .btn { flex: 1; }
 }
 
-
-.sheet-scroll { overflow-x: auto; background: #fff; border-radius: 6px; padding: 10px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+.sheet-scroll { overflow-x: auto; background: var(--xl-paper); border-radius: 6px; padding: 10px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
 .planilla {
-  width: 100%; min-width: 1050px; border-collapse: collapse; table-layout: fixed;
-  font-family: var(--display); font-size: 12px; color: var(--pl-ink); background: #fff;
+  border-collapse: collapse; table-layout: fixed; width: 100%; min-width: 1180px;
+  font-family: Arial, 'Liberation Sans', Helvetica, sans-serif; font-size: 11px; color: var(--xl-ink); background: var(--xl-paper);
 }
-.planilla .c-label { width: 6.2%; }
-.planilla td, .planilla th { height: 17px; padding: 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; text-align: left; }
-.planilla td { border-right: 1px solid var(--pl-grid); border-bottom: 1px solid #eceef2; }
-.planilla td.noche { background: var(--pl-noche-cell); border-right-color: #9aa3b2; }
-.planilla .out { background: #f4f4f4 !important; }
-.p-title th { padding: 0 0 4px; border-bottom: 2.5px solid var(--pl-enc); font-size: 1.5em; font-weight: 700; }
-.p-title th > span:first-child { float: left; }
-.p-leyenda { float: right; font-size: 0.6em; font-weight: 500; color: #4a5568; display: inline-flex; align-items: center; gap: 8px; }
-.p-leyenda .lg { display: inline-block; width: 10px; height: 10px; margin-right: -4px; border: 1px solid #b0b6c2; }
-.p-leyenda .lg.d { background: var(--pl-dia); }
-.p-leyenda .lg.n { background: var(--pl-noche); }
-.p-leyenda .lg.v { background: var(--pl-vac); border-color: var(--pl-vac); }
-.planilla tbody.p-week { border: 1.5px solid var(--pl-ink); }
-.planilla tbody.p-week::before { content: ''; display: table-row; height: 5px; }
-.p-head th { background: var(--pl-ink); color: #fff; font-weight: 700; text-align: center; border-left: 1px solid #3b4a66; }
-.p-head th.out { background: var(--pl-ink) !important; }
-.p-head th.wrapped { background: #3b4a66; }
-.p-head th.p-of { text-align: left; font-weight: 600; font-size: 0.85em; }
-.p-of .of-lab { opacity: 0.7; font-weight: 500; }
-.p-sub th { font-size: 0.85em; font-weight: 700; border-bottom: 1.5px solid var(--pl-ink); border-right: 1px solid var(--pl-grid); }
-.p-sub th:not(.p-label) { display: table-cell; }
-.p-sub th > span:last-child { float: right; }
-.p-sub th.dia { background: var(--pl-dia); color: var(--pl-dia-ink); }
-.p-sub th.noche { background: var(--pl-noche); color: var(--pl-noche-ink); border-right-color: #9aa3b2; }
-.p-sub th.vac { background: var(--pl-vac); color: #3a2100; }
-.p-sub th.out { color: transparent; }
-.p-label { font-size: 0.8em; font-weight: 700 !important; text-transform: uppercase; color: #4a5568; border-right: 1.5px solid var(--pl-ink) !important; }
-.r-enc .p-label, .r-enc td { color: var(--pl-enc); font-weight: 700; }
-.r-ayte .p-label, .r-ayte td { color: var(--pl-ayte); font-weight: 700; }
-.planilla .hh { font-weight: 700; color: var(--pl-hh); margin-left: 3px; font-size: 0.9em; }
+.planilla .c-label { width: 8.6%; }
+.planilla .c-side { width: 1.1%; }
+.planilla .c-name { width: auto; }
+.planilla td, .planilla th { border: 1px solid var(--xl-grid); height: 17px; padding: 0 2px; white-space: nowrap; overflow: hidden; text-align: center; font-weight: 400; }
+.planilla .blank, .planilla .out { border: 0; background: transparent; }
+.planilla tbody tr:not(.p-num) .out { border: 0; }
+.p-title th:not(.blank) { background: var(--xl-title); font-weight: 700; font-style: italic; text-decoration: underline; }
+.p-days th:not(.blank) { background: var(--xl-days); font-weight: 700; }
+.p-shifts th:not(.blank) { background: var(--xl-shifts); font-size: 0.92em; }
+.p-num td:not(.blank):not(.out) { background: var(--xl-num); font-weight: 700; }
+.p-label { text-align: left !important; padding-left: 4px !important; }
+.p-name { border-right-width: 0 !important; }
+.p-side { border-left: 1px solid var(--xl-grid); }
+.r-of .p-label { color: var(--xl-of); }
+.r-enc .p-label { color: var(--xl-enc); }
+.r-ayte .p-label { color: var(--xl-ayte); }
+.r-chofer .p-label { color: var(--xl-chofer); }
 
 @media print {
   @page { size: A4 landscape; margin: 6mm; }
@@ -289,11 +276,9 @@ h2 { font-size: 1.6rem; margin-bottom: 0.4rem; }
   .no-print, .demo-banner { display: none !important; }
   .cal-shell { padding: 0; }
   .sheet-scroll { overflow: visible; padding: 0; box-shadow: none; border-radius: 0; }
-  .planilla { min-width: 0; font-size: calc(var(--rh) * 0.78); }
+  .planilla { min-width: 0; font-size: calc(var(--rh) * 0.62); }
   .planilla td, .planilla th { height: var(--rh); line-height: 1; padding: 0 1px; }
-  .planilla tbody.p-week::before { height: 1mm; }
   .planilla tr { break-inside: avoid; }
-  .planilla td.manual .cell-btn::after { content: ''; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
@@ -361,16 +346,18 @@ h2 { font-size: 1.6rem; margin-bottom: 0.4rem; }
   .u-rol select { min-width: 11em; }
 }
 
-/* ---------- Calendario: panel de cada guardia ---------- */
+/* ---------- Calendario: encargado y ayudante ---------- */
 .planilla .cell-btn {
   all: unset; box-sizing: border-box; display: block; width: 100%; height: 100%; min-height: 1em;
-  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer; text-align: center; overflow: hidden; text-overflow: clip; white-space: nowrap;
 }
-.planilla .cell-btn:focus-visible { outline: 2px solid var(--pl-ayte); outline-offset: -2px; }
-.planilla td:not(.out):hover { background: #eef3ff; }
-.planilla td.abierta { background: #dfe8ff !important; }
+.planilla .cell-btn:focus-visible { outline: 2px solid var(--xl-ayte); outline-offset: -2px; }
+.planilla td.p-name:not(.out):hover { background: #eef3ff; }
+.planilla td.abierta { background: #dfe8ff; }
+.planilla .r-enc .p-name { color: var(--xl-enc); }
+.planilla .r-ayte .p-name { color: var(--xl-ayte); }
 .planilla td.falta { background: #fde6e6; }
-.planilla td.falta .cell-btn span { color: var(--pl-enc); font-style: italic; font-weight: 700; }
+.planilla td.falta .cell-btn span { color: var(--xl-enc); font-style: italic; font-weight: 700; }
 
 .enc-status {
   grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
@@ -399,7 +386,7 @@ h2 { font-size: 1.6rem; margin-bottom: 0.4rem; }
 .sheet-panel footer { margin-top: auto; padding-top: 6px; }
 .pick-list { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); }
 .pick-list li {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center;
   padding: 9px 0; border-bottom: 1px solid var(--line);
 }
 .pick-name { font-weight: 500; overflow-wrap: anywhere; }
@@ -419,8 +406,7 @@ h2 { font-size: 1.6rem; margin-bottom: 0.4rem; }
 }
 
 @media print {
-  .planilla td.falta, .planilla td.abierta, .planilla td:hover { background: transparent !important; }
-  .planilla td.noche.falta, .planilla td.noche.abierta { background: var(--pl-noche-cell) !important; }
+  .planilla td.falta, .planilla td.abierta, .planilla td.p-name:hover { background: transparent !important; }
 }
 
 /* ---------- Resumen de mis guardias ---------- */
@@ -729,6 +715,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; color: var(--
 .p-leyenda .ayte { color: var(--pl-ayte); }
 .p-leyenda .hh { color: var(--pl-hh); }
 .h-input.ancho { width: 14em; }
-.r-of td { font-weight: 700; text-align: center; background: #f6f7fa; border-bottom: 1px solid var(--pl-grid); }
-.r-of .cell-btn { text-align: center; }
-@media screen { .planilla td.manual .cell-btn::after { content: ' ✎'; color: #8a94a6; font-size: 0.8em; } }
+
+/* Planilla: chofer u oficial cambiado a mano (solo en pantalla) */
+@media screen { .planilla td.manual .cell-btn::after { content: ' ✎'; opacity: 0.55; font-size: 0.85em; } }
+/* Horario al lado del nombre, en la columna chica */
+.planilla td.p-side.hh { font-weight: 700; text-align: center; overflow: hidden; white-space: nowrap; }

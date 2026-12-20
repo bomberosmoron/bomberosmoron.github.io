@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from './lib/api'
 import type { AlcanceOficial, CalEntry, Extras, Funcion, ListaItem, Persona, ShiftType } from './lib/types'
-import { addDays, dayNumber, key, longDate, monthDays, monthName, shiftName, weekdayIndex } from './lib/dates'
-import { LUGARES_CON_CHOFER, MAX_POR_GUARDIA, MINIMO_COMPONENTES } from './config'
+import { dayNumber, key, longDate, monthDays, monthName, shiftName, weekdayIndex } from './lib/dates'
+import { LUGARES_CON_CHOFER, MAX_POR_GUARDIA } from './config'
 
-// Planilla del mes: semanas de domingo a sábado, una columna por franja y las filas
-// Chofer, Enc. Guardia, Ayte. Guardia y Personal. Entra en una hoja A4 apaisada.
-const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+// Filas fijas de cada semana, igual que la planilla de Excel.
+// Of. de Semana y Chofer salen de la rotación (o del cambio a mano); encargado, ayudante y personal,
+// de los anotados. La columna chica al lado de cada nombre muestra el horario de ingreso o salida.
+type Kind = 'of' | 'enc' | 'ayte' | 'chofer' | 'pers'
+const ROLES: { label: string; cls: string; kind: Kind }[] = [
+  { label: 'Of. De Semana', cls: 'r-of', kind: 'of' },
+  { label: 'Enc. Guardia', cls: 'r-enc', kind: 'enc' },
+  { label: 'Ayte. Guardia', cls: 'r-ayte', kind: 'ayte' },
+  { label: 'Chofer', cls: 'r-chofer', kind: 'chofer' },
+]
+const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const TYPES: ShiftType[] = ['dia', 'noche']
 const FUNCION_NOMBRE: Record<Funcion, string> = { encargado: 'Encargado', ayudante: 'Ayudante' }
-const MIN_FILAS_PERSONAL = MAX_POR_GUARDIA - 2
 
 interface Guardia {
   all: CalEntry[]
@@ -18,47 +25,27 @@ interface Guardia {
   personal: CalEntry[]
 }
 
-type Fila = 'chofer' | 'enc' | 'ayte' | 'pers'
-type Abierto = { tipo: 'guardia'; date: string; type: ShiftType } | { tipo: 'oficial'; fecha: string; type: ShiftType }
-
 const shiftMonth = (m: string, delta: number) => {
   const [y, mo] = m.split('-').map(Number)
   const d = new Date(y, mo - 1 + delta, 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
 }
 
-/** Semanas del mes. Si hacen falta 6, los días de la última van a los casilleros vacíos de la primera. */
-function semanas(month: string): { sunday: string; days: (string | null)[]; wrapped: boolean[] }[] {
-  const days = monthDays(month)
-  const cells: (string | null)[] = [...Array(weekdayIndex(days[0])).fill(null), ...days]
-  while (cells.length % 7) cells.push(null)
-  const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7))
-  const wrapped = weeks.map(() => Array(7).fill(false) as boolean[])
-  if (weeks.length > 5) {
-    weeks[5].forEach((d, i) => {
-      if (d && !weeks[0][i]) {
-        weeks[0][i] = d
-        wrapped[0][i] = true
-      }
-    })
-    weeks.length = 5
-  }
-  const first = days[0]
-  return weeks.map((w, i) => ({ sunday: addDays(addDays(first, -weekdayIndex(first)), i * 7), days: w, wrapped: wrapped[i] }))
-}
-
 export default function Calendar({ onBack }: { onBack: () => void }) {
   const [month, setMonth] = useState<string | null>(null)
   const [entries, setEntries] = useState<CalEntry[] | null>(null)
+  const [error, setError] = useState('')
+  const [open, setOpen] = useState<{ date: string; type: ShiftType } | null>(null)
+  const [openOf, setOpenOf] = useState<{ fecha: string; type: ShiftType } | null>(null)
   const [extras, setExtras] = useState<Extras>({ choferes: new Map(), oficiales: new Map() })
   const [listas, setListas] = useState<{ choferes: ListaItem[]; oficiales: ListaItem[] }>({ choferes: [], oficiales: [] })
   const [personas, setPersonas] = useState<Persona[]>([])
-  const [error, setError] = useState('')
-  const [open, setOpen] = useState<Abierto | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [toast, setToast] = useState('')
 
-  const load = useCallback(async (m: string) => {
+  // silencioso: recarga sin borrar la planilla de la pantalla (después de un cambio)
+  const load = useCallback(async (m: string, silencioso = false) => {
+    if (!silencioso) setEntries(null)
     setError('')
     try {
       const [e, x] = await Promise.all([api.loadCalendar(m), api.extras(m)])
@@ -75,10 +62,7 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
     api.personas().then(setPersonas).catch(() => {})
   }, [])
   useEffect(() => {
-    if (month) {
-      setEntries(null)
-      load(month)
-    }
+    if (month) load(month)
   }, [month, load])
   useEffect(() => {
     if (!toast) return
@@ -101,10 +85,14 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
     return map
   }, [entries])
 
-  const weeks = useMemo(() => (month ? semanas(month) : []), [month])
-
-  const componentes = (d: string, t: ShiftType) =>
-    (byShift.get(key(d, t))?.all.length ?? 0) + (extras.choferes.get(key(d, t))?.nombre ? 1 : 0)
+  // Semanas de domingo a sábado
+  const weeks = useMemo(() => {
+    if (!month) return []
+    const days = monthDays(month)
+    const cells: (string | null)[] = [...Array(weekdayIndex(days[0])).fill(null), ...days]
+    while (cells.length % 7) cells.push(null)
+    return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7))
+  }, [month])
 
   // Guardias con gente pero sin encargado, en orden
   const pendientes = useMemo(() => {
@@ -119,40 +107,43 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
 
   const stats = useMemo(() => {
     if (!month || !entries) return null
+    const slots = monthDays(month).length * 2
+    const ocupados = entries.length
     const personas = new Set(entries.map((e) => e.user_id)).size
-    const vacias = monthDays(month).flatMap((d) => TYPES.map((t) => componentes(d, t))).filter((n) => n < MINIMO_COMPONENTES).length
-    return { ocupados: entries.length, personas, vacias }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, entries, byShift, extras])
+    const sinCubrir = monthDays(month).flatMap((d) => TYPES.map((t) => byShift.get(key(d, t))?.all.length ?? 0)).filter((n) => n === 0).length
+    return { ocupados, personas, libres: slots * MAX_POR_GUARDIA - ocupados, sinCubrir }
+  }, [month, entries, byShift])
 
   const filasPersonal = (week: (string | null)[]) =>
-    Math.max(MIN_FILAS_PERSONAL, ...week.flatMap((d) => (d ? TYPES.map((t) => byShift.get(key(d, t))?.personal.length ?? 0) : [0])))
+    Math.max(5, ...week.flatMap((d) => (d ? TYPES.map((t) => byShift.get(key(d, t))?.personal.length ?? 0) : [0])))
 
-  const totalFilas = 1 + weeks.reduce((n, w) => n + 3 + 3 + filasPersonal(w.days), 0)
-  // Alto de fila para que todo entre en una hoja A4 apaisada (198 mm útiles, menos título y separaciones)
-  const rowMm = Math.min(5, 180 / Math.max(totalFilas, 1))
+  const totalFilas = 3 + weeks.reduce((n, w) => n + 1 + ROLES.length + filasPersonal(w), 0)
+  // Alto de fila para que todo entre en una hoja A4 apaisada (≈196 mm útiles)
+  const rowMm = Math.min(5, 196 / Math.max(totalFilas, 1))
 
   async function run(id: string, fn: () => Promise<void>, ok?: string) {
     setBusy(id)
     try {
       await fn()
-      if (month) await load(month)
+      if (month) await load(month, true)
       if (ok) setToast(ok)
     } catch (e) {
       setToast((e as Error).message)
-      if (month) load(month)
+      if (month) load(month, true)
     } finally {
       setBusy(null)
     }
   }
 
   function siguientePendiente() {
-    const actual = open?.tipo === 'guardia' ? key(open.date, open.type) : ''
+    const actual = open ? key(open.date, open.type) : ''
     const next = pendientes.find((p) => key(p.date, p.type) > actual) ?? pendientes[0]
-    setOpen(next ? { tipo: 'guardia', ...next } : null)
+    setOpen(next ?? null)
   }
 
+  const mes = month ? monthName(month).toUpperCase() : ''
   const anio = month?.slice(0, 4) ?? ''
+  const g = open ? byShift.get(key(open.date, open.type)) : undefined
 
   return (
     <div className="cal-shell" style={{ ['--rh' as string]: `${rowMm.toFixed(2)}mm` }}>
@@ -171,17 +162,24 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
         </div>
         {stats && (
           <p className="muted small cal-stats">
-            {stats.ocupados} lugares ocupados por {stats.personas} personas.
-            {stats.vacias > 0 && <> <strong className="warn">{stats.vacias === 1 ? '1 guardia' : `${stats.vacias} guardias`} con menos de {MINIMO_COMPONENTES} integrantes</strong>.</>}{' '}
-            Tocá una guardia para agregar, quitar o mover personal, cambiar el chofer o el horario. Tocá el oficial para cambiarlo.
+            {stats.ocupados} lugares ocupados por {stats.personas} personas. Quedan {stats.libres} libres
+            {stats.sinCubrir > 0 && <>, y <strong className="warn">{stats.sinCubrir === 1 ? '1 guardia sin nadie' : `${stats.sinCubrir} guardias sin nadie`}</strong></>}.
+            Solo aparecen las guardias confirmadas.
           </p>
         )}
-        {entries && pendientes.length > 0 && (
-          <div className="enc-status pending">
-            <span>
-              <strong>{pendientes.length === 1 ? '1 guardia sin encargado' : `${pendientes.length} guardias sin encargado`}.</strong>
-            </span>
-            <button className="btn primary" onClick={siguientePendiente}>Asignar encargados</button>
+        {entries && (
+          <div className={`enc-status ${pendientes.length ? 'pending' : 'ok'}`}>
+            {pendientes.length ? (
+              <>
+                <span>
+                  <strong>{pendientes.length === 1 ? '1 guardia sin encargado' : `${pendientes.length} guardias sin encargado`}.</strong>{' '}
+                  Tocá cualquier guardia de la planilla para elegir encargado y ayudante, agregar, quitar o mover personal, cambiar el chofer o el horario. Tocá el oficial para cambiarlo.
+                </span>
+                <button className="btn primary" onClick={siguientePendiente}>Asignar encargados</button>
+              </>
+            ) : (
+              <span>Todas las guardias con personal tienen encargado. Tocá una guardia para hacer cambios, o el oficial para cambiarlo.</span>
+            )}
           </div>
         )}
         {api.demo && <p className="muted small">En la demostración los nombres son inventados.</p>}
@@ -195,92 +193,73 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
           <table className="planilla">
             <colgroup>
               <col className="c-label" />
-              {DIAS.flatMap((d) => [<col key={d + 'd'} />, <col key={d + 'n'} />])}
+              {DIAS.flatMap((d) => [
+                <col key={d + 'a'} className="c-name" />, <col key={d + 'b'} className="c-side" />,
+                <col key={d + 'c'} className="c-name" />, <col key={d + 'd'} className="c-side" />,
+              ])}
             </colgroup>
             <thead>
               <tr className="p-title">
-                <th colSpan={15}>
-                  <span>Guardias Cuartel Central · {month ? monthName(month) : ''} {anio}</span>
-                  <span className="p-leyenda">
-                    <i className="lg d" />Diurna <i className="lg n" />Nocturna <b className="enc">Encargado</b> <b className="ayte">Ayudante</b>{' '}
-                    <i className="lg v" />Menos de {MINIMO_COMPONENTES} <b className="hh">21</b> = horario
-                  </span>
-                </th>
+                <th className="blank" />
+                <th colSpan={28}>PLANILLA DE GUARDIA CORRESPONDIENTE AL MES DE {mes} {anio}</th>
+              </tr>
+              <tr className="p-days">
+                <th className="blank" />
+                {DIAS.map((d) => <th key={d} colSpan={4}>{d.toUpperCase()}</th>)}
+              </tr>
+              <tr className="p-shifts">
+                <th className="blank" />
+                {DIAS.flatMap((d) => [<th key={d + 'd'} colSpan={2}>DIA</th>, <th key={d + 'n'} colSpan={2}>NOCHE</th>])}
               </tr>
             </thead>
-            {weeks.map((w, wi) => {
-              const n = filasPersonal(w.days)
+            {weeks.map((week, wi) => {
+              const n = filasPersonal(week)
+              const rows = [...ROLES.map((r) => ({ ...r, idx: -1 })), ...Array.from({ length: n }, (_, idx) => ({ label: 'Personal de Guardia', cls: 'r-pers', kind: 'pers' as Kind, idx }))]
               return (
-                <tbody key={wi} className="p-week">
-                  <tr className="p-head">
-                    <th className="p-of" />
-                    {w.days.map((d, i) => (
-                      <th key={i} colSpan={2} className={d ? (w.wrapped[i] ? 'wrapped' : '') : 'out'}>
-                        {d ? `${DIAS[i]} ${dayNumber(d)}` : ''}
-                      </th>
-                    ))}
+                <tbody key={wi}>
+                  <tr className="p-num">
+                    <td className="blank" />
+                    {week.map((d, i) => d
+                      ? <td key={i} colSpan={4}>{dayNumber(d)}</td>
+                      : <td key={i} colSpan={4} className="out" />)}
                   </tr>
-                  <tr className="p-sub">
-                    <th className="p-label" />
-                    {w.days.flatMap((d, i) =>
-                      TYPES.map((t) => {
-                        if (!d) return <th key={`${i}${t}`} className={`${t} out`} />
-                        const c = componentes(d, t)
-                        return (
-                          <th key={`${i}${t}`} className={`${t} ${c < MINIMO_COMPONENTES ? 'vac' : ''}`}>
-                            <span>{t === 'dia' ? 'Día' : 'Noche'}</span>
-                            <span>{c}/{LUGARES_CON_CHOFER}</span>
-                          </th>
-                        )
-                      }),
-                    )}
-                  </tr>
-                  <tr className="r-of">
-                    <th scope="row" className="p-label">Of. Semana</th>
-                    {w.days.flatMap((d, i) =>
-                      TYPES.map((t) => {
-                        if (!d) return <td key={`${i}${t}`} className={`${t} out`} />
-                        const of = extras.oficiales.get(key(d, t))
-                        const abierta = open?.tipo === 'oficial' && open.fecha === d && open.type === t
-                        return (
-                          <td key={`${i}${t}`} className={`${t} ${of?.manual ? 'manual' : ''} ${abierta ? 'abierta' : ''}`}>
-                            <button className="cell-btn" onClick={() => setOpen({ tipo: 'oficial', fecha: d, type: t })}
-                              aria-label={`Oficial de semana, ${shiftName(t).toLowerCase()} del ${longDate(d)}: ${of?.nombre ?? 'sin asignar'}. Cambiar`}>
-                              {corto(of?.nombre)}
-                            </button>
-                          </td>
-                        )
-                      }),
-                    )}
-                  </tr>
-                  {(['chofer', 'enc', 'ayte', ...Array<'pers'>(n).fill('pers')] as Fila[]).map((row, ri) => (
-                    <tr key={ri} className={`r-${row}`}>
-                      <th scope="row" className="p-label">
-                        {row === 'chofer' ? 'Chofer' : row === 'enc' ? 'Enc. Guardia' : row === 'ayte' ? 'Ayte. Guardia' : ri === 3 ? 'Personal' : ''}
-                      </th>
-                      {w.days.flatMap((d, i) =>
-                        TYPES.map((t) => {
-                          if (!d) return <td key={`${i}${t}`} className={`${t} out`} />
+                  {rows.map((row, ri) => (
+                    <tr key={ri} className={row.cls}>
+                      <th scope="row" className="p-label">{row.label}</th>
+                      {week.flatMap((d, i) =>
+                        TYPES.flatMap((t) => {
+                          if (!d)
+                            return [<td key={`${i}${t}n`} className="p-name out" />, <td key={`${i}${t}s`} className="p-side out" />]
                           const k = key(d, t)
-                          const g = byShift.get(k)
-                          const ch = extras.choferes.get(k)
-                          const e = row === 'enc' ? g?.enc : row === 'ayte' ? g?.ayte : row === 'pers' ? g?.personal[ri - 3] : undefined
-                          const nombre = row === 'chofer' ? ch?.nombre ?? '' : e?.nombre ?? ''
-                          const falta = row === 'enc' && g && g.all.length > 0 && !g.enc
-                          const abierta = open?.tipo === 'guardia' && key(open.date, open.type) === k
-                          return (
-                            <td key={`${i}${t}`} className={`${t} ${falta ? 'falta' : ''} ${abierta ? 'abierta' : ''} ${row === 'chofer' && ch?.manual ? 'manual' : ''}`}>
+                          const gs = byShift.get(k)
+                          const persona =
+                            row.kind === 'enc' ? gs?.enc
+                            : row.kind === 'ayte' ? gs?.ayte
+                            : row.kind === 'pers' ? gs?.personal[row.idx]
+                            : undefined
+                          const asignado = row.kind === 'of' ? extras.oficiales.get(k) : row.kind === 'chofer' ? extras.choferes.get(k) : undefined
+                          const name = row.kind === 'of' ? corto(asignado?.nombre) : row.kind === 'chofer' ? asignado?.nombre ?? '' : persona?.nombre
+                          const falta = row.kind === 'enc' && gs && gs.all.length > 0 && !gs.enc
+                          const abierta = row.kind === 'of'
+                            ? openOf && key(openOf.fecha, openOf.type) === k
+                            : open && key(open.date, open.type) === k
+                          return [
+                            <td key={`${i}${t}n`} className={`p-name ${falta ? 'falta' : ''} ${abierta ? 'abierta' : ''} ${asignado?.manual ? 'manual' : ''}`}>
                               <button
                                 className="cell-btn"
-                                tabIndex={row === 'chofer' ? 0 : -1}
-                                aria-label={`${shiftName(t)} del ${longDate(d)}: ver y cambiar el personal`}
-                                onClick={() => setOpen({ tipo: 'guardia', date: d, type: t })}
+                                tabIndex={row.kind === 'enc' || row.kind === 'of' ? 0 : -1}
+                                aria-label={row.kind === 'of'
+                                  ? `Oficial de semana, ${shiftName(t).toLowerCase()} del ${longDate(d)}: ${asignado?.nombre ?? 'sin asignar'}. Cambiar`
+                                  : `${shiftName(t)} del ${longDate(d)}: ver y cambiar el personal`}
+                                onClick={() => (row.kind === 'of' ? setOpenOf({ fecha: d, type: t }) : setOpen({ date: d, type: t }))}
                               >
-                                {nombre || (falta ? <span className="no-print">Falta</span> : '')}
-                                {e?.horario && <span className="hh">{e.horario}</span>}
+                                {name || (falta ? <span className="no-print">Falta</span> : '')}
                               </button>
-                            </td>
-                          )
+                            </td>,
+                            <td key={`${i}${t}s`} className={`p-side ${persona?.horario ? 'hh' : ''}`} title={persona?.horario ? `Horario: ${persona.horario}` : undefined}>
+                              {persona?.horario ?? ''}
+                            </td>,
+                          ]
                         }),
                       )}
                     </tr>
@@ -292,12 +271,12 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {open?.tipo === 'guardia' && month && (
+      {open && month && (
         <PanelGuardia
           date={open.date}
           type={open.type}
           month={month}
-          g={byShift.get(key(open.date, open.type))}
+          g={g}
           chofer={extras.choferes.get(key(open.date, open.type))}
           choferes={listas.choferes}
           personas={personas}
@@ -308,15 +287,15 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
         />
       )}
 
-      {open?.tipo === 'oficial' && (
+      {openOf && (
         <PanelOficial
-          fecha={open.fecha}
-          type={open.type}
-          actual={extras.oficiales.get(key(open.fecha, open.type))}
+          fecha={openOf.fecha}
+          type={openOf.type}
+          actual={extras.oficiales.get(key(openOf.fecha, openOf.type))}
           oficiales={listas.oficiales}
           busy={busy}
           run={run}
-          onClose={() => setOpen(null)}
+          onClose={() => setOpenOf(null)}
         />
       )}
 
@@ -324,6 +303,8 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
     </div>
   )
 }
+
+const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
 function PanelGuardia({
   date, type, month, g, chofer, choferes, personas, busy, run, onClose, siguiente,
@@ -402,7 +383,7 @@ function PanelGuardia({
                     <select value={mover[p.user_id] ?? ''} aria-label={`Mover a ${p.nombre} a otra guardia`} disabled={busy !== null}
                       onChange={(e) => setMover((x) => ({ ...x, [p.user_id]: e.target.value }))}>
                       <option value="">Mover a…</option>
-                      {destinos.map((x) => <option key={x.k} value={x.k}>{`${DIAS[weekdayIndex(x.d)]} ${dayNumber(x.d)} · ${x.t === 'dia' ? 'Día' : 'Noche'}`}</option>)}
+                      {destinos.map((x) => <option key={x.k} value={x.k}>{`${DIAS_CORTOS[weekdayIndex(x.d)]} ${dayNumber(x.d)} · ${x.t === 'dia' ? 'Día' : 'Noche'}`}</option>)}
                     </select>
                     {mover[p.user_id] && (
                       <button className="btn small-btn" disabled={busy !== null}
