@@ -43,3 +43,32 @@ export function mmss(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000))
   return `${Math.floor(s / 60)}:${pad(s % 60)}`
 }
+
+const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+
+/** Suma días a una fecha YYYY-MM-DD */
+export function addDays(date: string, n: number): string {
+  const d = parse(date)
+  d.setDate(d.getDate() + n)
+  return iso(d)
+}
+
+/** Domingo de la semana de una fecha (las semanas van de domingo a sábado) */
+export const sundayOf = (date: string) => addDays(date, -parse(date).getDay())
+
+/** Número de semana del año: la semana 1 es la que tiene el 1 de enero */
+export function weekNumber(sunday: string): number {
+  const year = parse(addDays(sunday, 6)).getFullYear()
+  const first = sundayOf(`${year}-01-01`)
+  return Math.round((parse(sunday).getTime() - parse(first).getTime()) / (7 * 86_400_000)) + 1
+}
+
+/** "del 3 al 9 de enero" o "del 27 de diciembre al 2 de enero" */
+export function weekRange(sunday: string): string {
+  const a = parse(sunday)
+  const b = parse(addDays(sunday, 6))
+  const mes = (d: Date) => d.toLocaleDateString('es-AR', { month: 'long' })
+  return a.getMonth() === b.getMonth()
+    ? `del ${a.getDate()} al ${b.getDate()} de ${mes(b)}`
+    : `del ${a.getDate()} de ${mes(a)} al ${b.getDate()} de ${mes(b)}`
+}

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
-import type { Api, AppId, AppRol, CalEntry, CapaMapa, Count, Estado, FiestaDetalle, FiestaGuardia, Funcion, Hidrante, MiPerfil, Mine, Permisos, Rol, Shift, ShiftType, Usuario } from './types'
-import { MAX_POR_GUARDIA, MAX_POR_PERSONA, MINUTOS_RETENCION } from '../config'
-import { key, monthDays, monthEndISO, nextMonthISO } from './dates'
+import type { Api, AppId, AppRol, Asignado, DiaOficial, CalEntry, CapaMapa, Count, Estado, FiestaDetalle, FiestaGuardia, Funcion, Hidrante, MiPerfil, Mine, Permisos, Rol, Shift, ShiftType, Usuario } from './types'
+import { MAX_POR_GUARDIA, MINUTOS_RETENCION } from '../config'
+import { key, monthDays, monthEndISO, nextMonthISO, weekdayIndex } from './dates'
 import { JURISDICCION_DEMO } from '../hidramap/jurisdiccionDemo'
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined
@@ -81,7 +81,7 @@ function supabaseApi(url: string, anonKey: string): Api {
     async loadMine(month) {
       const { data, error } = await sb
         .from('reservations')
-        .select('shift_date, shift_type, status, held_until, funcion')
+        .select('shift_date, shift_type, status, held_until, funcion, origen, horario, cancelado_at')
         .gte('shift_date', month)
         .lt('shift_date', monthEndISO(month))
         .order('shift_date')
@@ -107,10 +107,24 @@ function supabaseApi(url: string, anonKey: string): Api {
     async release(date, type) {
       fail((await sb.rpc('release_shift', { p_date: date, p_type: type })).error)
     },
-    async confirm() {
-      const { data, error } = await sb.rpc('confirm_shifts')
+    async confirm(horarios) {
+      const { data, error } = await sb.rpc('confirm_shifts', { p_horarios: horarios })
       fail(error)
       return (data ?? []) as Shift[]
+    },
+    async guardiasEstado() {
+      const { data, error } = await sb.rpc('guardias_estado')
+      fail(error)
+      const r = (data as { mes: string; abierta: boolean | null; puede_abrir: boolean | null; es_admin: boolean | null }[])[0]
+      return { mes: r.mes, abierta: !!r.abierta, puede_abrir: !!r.puede_abrir, es_admin: !!r.es_admin }
+    },
+    async setAbierta(abierta) {
+      fail((await sb.rpc('guardias_set_abierta', { p_abierta: abierta })).error)
+    },
+    async misDiasOficial() {
+      const { data, error } = await sb.rpc('mis_guardias_oficial')
+      fail(error)
+      return (data ?? []) as DiaOficial[]
     },
     async sendReport() {
       const { error } = await sb.functions.invoke('enviar-reporte')
@@ -156,6 +170,65 @@ function supabaseApi(url: string, anonKey: string): Api {
     },
     async setFuncion(date, type, funcion, userId) {
       fail((await sb.rpc('set_funcion', { p_date: date, p_type: type, p_funcion: funcion, p_user: userId })).error)
+    },
+    async personas() {
+      const { data, error } = await sb.rpc('guardias_personas')
+      fail(error)
+      return (data ?? []) as Awaited<ReturnType<Api['personas']>>
+    },
+    async adminAgregar(userId, date, type, horario) {
+      fail((await sb.rpc('admin_agregar', { p_user: userId, p_date: date, p_type: type, p_horario: horario })).error)
+    },
+    async adminQuitar(userId, date, type) {
+      fail((await sb.rpc('admin_quitar', { p_user: userId, p_date: date, p_type: type })).error)
+    },
+    async adminMover(userId, from, to) {
+      fail((await sb.rpc('admin_mover', {
+        p_user: userId, p_from_date: from.date, p_from_type: from.type, p_to_date: to.date, p_to_type: to.type,
+      })).error)
+    },
+    async adminSetHorario(userId, date, type, horario) {
+      fail((await sb.rpc('admin_set_horario', { p_user: userId, p_date: date, p_type: type, p_horario: horario })).error)
+    },
+    async extras(month) {
+      const { data, error } = await sb.rpc('guardias_extras', { p_month: month })
+      fail(error)
+      const choferes = new Map<string, Asignado>()
+      const oficiales = new Map<string, Asignado>()
+      for (const r of (data ?? []) as { tipo: string; fecha: string; shift_type: ShiftType | null; id: number | null; nombre: string | null; manual: boolean }[]) {
+        const a = { id: r.id, nombre: r.nombre, manual: r.manual }
+        if (!r.shift_type) continue
+        if (r.tipo === 'chofer') choferes.set(key(r.fecha, r.shift_type), a)
+        else oficiales.set(key(r.fecha, r.shift_type), a)
+      }
+      return { choferes, oficiales }
+    },
+    async listas() {
+      const { data, error } = await sb.rpc('guardias_listas')
+      fail(error)
+      const rows = (data ?? []) as { tipo: string; id: number; nombre: string; suplente: boolean }[]
+      return {
+        choferes: rows.filter((r) => r.tipo === 'chofer').map(({ id, nombre, suplente }) => ({ id, nombre, suplente })),
+        oficiales: rows.filter((r) => r.tipo === 'oficial').map(({ id, nombre }) => ({ id, nombre })),
+      }
+    },
+    async setChofer(date, type, cambio) {
+      fail((await sb.rpc('set_chofer', {
+        p_date: date, p_type: type,
+        p_id: cambio && 'id' in cambio ? cambio.id : null,
+        p_nombre: cambio && 'nombre' in cambio ? cambio.nombre : null,
+      })).error)
+    },
+    async setOficial(fecha, type, id, alcance) {
+      fail((await sb.rpc('set_oficial', { p_fecha: fecha, p_type: type, p_id: id, p_alcance: alcance })).error)
+    },
+    async listApertura() {
+      const { data, error } = await sb.rpc('list_apertura')
+      fail(error)
+      return ((data ?? []) as (string | { list_apertura: string })[]).map((r) => (typeof r === 'string' ? r : r.list_apertura))
+    },
+    async setPermisoApertura(userId, si) {
+      fail((await sb.rpc('set_permiso_apertura', { p_user: userId, p_si: si })).error)
     },
 
     // ---------- HidraMap ----------
@@ -281,6 +354,14 @@ function demoApi(): Api {
   let mine: Mine[] = []
   const funciones = new Map<string, Partial<Record<Funcion, string>>>() // guardia -> función -> nombre (en la demo el id es el nombre)
   const MI_ID = 'demo-yo'
+  let abierta = true
+  const horarios = new Map<string, string>() // guardia|nombre -> horario
+  const agregados = new Set<string>() // guardia|nombre cargados por un administrador
+  const CHOFERES = [{ id: 1, nombre: 'Vera R.' }, { id: 2, nombre: 'Lugo D.' }, { id: 3, nombre: 'Ortiz F.' }, { id: 4, nombre: 'Suárez M.', suplente: true }]
+  const OFICIALES = [{ id: 1, nombre: 'CASTRO Andrés' }, { id: 2, nombre: 'MEDINA Silvia' }, { id: 3, nombre: 'PONCE Gustavo' }, { id: 4, nombre: 'RIVAS Héctor' }]
+  const choferCambio = new Map<string, { id: number } | { nombre: string }>()
+  const oficialCambio = new Map<string, number>()
+  const apertura = new Set<string>()
 
   // Guardias de Fiestas de demostración
   const fiestas: FiestaGuardia[] = [
@@ -322,9 +403,9 @@ function demoApi(): Api {
   const slots = monthDays(month).flatMap((d) => (['dia', 'noche'] as ShiftType[]).map((t) => key(d, t)))
   slots.forEach((k) => others.set(k, []))
 
-  const taken = (k: string) => others.get(k)!.length + mine.filter((m) => key(m.shift_date, m.shift_type) === k).length
+  const taken = (k: string) => others.get(k)!.length + mine.filter((m) => m.status !== 'cancelled' && key(m.shift_date, m.shift_type) === k).length
   const addTo = (k: string, n: string) => {
-    if (taken(k) >= MAX_POR_GUARDIA || (cupo.get(n) ?? 0) >= MAX_POR_PERSONA || others.get(k)!.includes(n)) return false
+    if (taken(k) >= MAX_POR_GUARDIA || (cupo.get(n) ?? 0) >= 8 || others.get(k)!.includes(n)) return false
     others.get(k)!.push(n)
     cupo.set(n, (cupo.get(n) ?? 0) + 1)
     return true
@@ -448,7 +529,7 @@ function demoApi(): Api {
       return mine.map((m) => {
         const f = funciones.get(key(m.shift_date, m.shift_type)) ?? {}
         const funcion = f.encargado === MI_ID ? 'encargado' : f.ayudante === MI_ID ? 'ayudante' : null
-        return { ...m, funcion }
+        return { ...m, funcion: m.status === 'confirmed' ? funcion : null }
       })
     },
     subscribeCounts(cb) {
@@ -459,11 +540,11 @@ function demoApi(): Api {
       await wait()
       expire()
       const k = key(date, type)
-      if (mine.some((m) => m.status === 'confirmed')) throw new Error('Ya confirmaste tus guardias de este mes')
-      if (mine.length >= MAX_POR_PERSONA) throw new Error(`Llegaste al máximo de ${MAX_POR_PERSONA} guardias`)
+      if (!abierta) throw new Error('La anotación de guardias está cerrada')
+      if (mine.some((m) => m.status === 'confirmed' && m.origen !== 'admin')) throw new Error('Ya confirmaste tus guardias de este mes. Cualquier cambio lo hace la jefatura.')
       if (taken(k) >= MAX_POR_GUARDIA) throw new Error('Esa guardia ya está completa')
       const until = mine[0]?.held_until ?? new Date(Date.now() + MINUTOS_RETENCION * 60_000).toISOString()
-      mine.push({ shift_date: date, shift_type: type, status: 'held', held_until: until })
+      mine.push({ shift_date: date, shift_type: type, status: 'held', held_until: until, origen: 'usuario' })
       emit(k)
       return until
     },
@@ -472,12 +553,14 @@ function demoApi(): Api {
       mine = mine.filter((m) => !(m.shift_date === date && m.shift_type === type && m.status === 'held'))
       emit(key(date, type))
     },
-    async confirm() {
+    async confirm(hs) {
       await wait(500)
       expire()
-      if (!mine.length) throw new Error('No tenés guardias para confirmar (puede que se haya vencido el tiempo)')
-      mine = mine.map((m) => ({ ...m, status: 'confirmed', held_until: null }))
-      return mine.map(({ shift_date, shift_type }) => ({ shift_date, shift_type })).sort((a, b) =>
+      if (!mine.some((m) => m.status === 'held')) throw new Error('No tenés guardias para confirmar (puede que se haya vencido el tiempo)')
+      mine = mine.map((m) => m.status === 'held'
+        ? { ...m, status: 'confirmed', held_until: null, horario: hs[key(m.shift_date, m.shift_type)]?.trim().slice(0, 20) || null }
+        : m)
+      return mine.filter((m) => m.status === 'confirmed').map(({ shift_date, shift_type }) => ({ shift_date, shift_type })).sort((a, b) =>
         (a.shift_date + a.shift_type).localeCompare(b.shift_date + b.shift_type),
       )
     },
@@ -538,14 +621,16 @@ function demoApi(): Api {
       for (const k of slots) {
         const [shift_date, shift_type] = k.split('|') as [string, ShiftType]
         const f = funciones.get(k) ?? {}
-        const people = others.get(k)!.map((n) => ({ id: n, nombre: n }))
-        if (mine.some((m) => m.status === 'confirmed' && key(m.shift_date, m.shift_type) === k)) people.push({ id: MI_ID, nombre: miNombre })
+        const people = others.get(k)!.map((n) => ({ id: n, nombre: n, horario: horarios.get(`${k}|${n}`) ?? null }))
+        const yo = mine.find((m) => m.status === 'confirmed' && key(m.shift_date, m.shift_type) === k)
+        if (yo) people.push({ id: MI_ID, nombre: miNombre, horario: yo.horario ?? null })
         people
           .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
           .forEach((p) =>
             out.push({
               shift_date, shift_type, user_id: p.id, nombre: p.nombre,
               funcion: f.encargado === p.id ? 'encargado' : f.ayudante === p.id ? 'ayudante' : null,
+              horario: p.horario, origen: agregados.has(`${k}|${p.id}`) ? 'admin' : 'usuario',
             }),
           )
       }
@@ -635,6 +720,117 @@ function demoApi(): Api {
         f[funcion] = userId
       }
       funciones.set(k, f)
+    },
+    async guardiasEstado() {
+      return { mes: month, abierta, puede_abrir: true, es_admin: true }
+    },
+    async setAbierta(a) {
+      await wait(200)
+      abierta = a
+    },
+    async misDiasOficial() {
+      // En la demostración sos oficial de la segunda semana del mes
+      const d = monthDays(month)
+      const ini = d.find((x, i) => i > 0 && weekdayIndex(x) === 0) ?? d[0]
+      const out: DiaOficial[] = [{ fecha: ini, shift_type: 'noche', semana_inicio: ini, semana_num: 2 }]
+      for (let i = 1; i <= 7; i++) {
+        const f = d[d.indexOf(ini) + i]
+        if (!f) break
+        out.push({ fecha: f, shift_type: 'dia', semana_inicio: ini, semana_num: 2 })
+        if (i < 7) out.push({ fecha: f, shift_type: 'noche', semana_inicio: ini, semana_num: 2 })
+      }
+      return out
+    },
+    async personas() {
+      return [{ user_id: MI_ID, nombre: miNombre, legajo: '147/1', dependencia: 'CM' }, ...DEMO_PERSONAL.map((n, i) => ({ user_id: n, nombre: n, legajo: `147/${300 + i}`, dependencia: 'CM' }))]
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    },
+    async adminAgregar(userId, date, type, horario) {
+      await wait(200)
+      const k = key(date, type)
+      if (taken(k) >= MAX_POR_GUARDIA) throw new Error('Esa guardia ya está completa')
+      if (userId === MI_ID) {
+        if (mine.some((m) => m.status !== 'cancelled' && key(m.shift_date, m.shift_type) === k)) throw new Error('Esa persona ya está en esa guardia')
+        mine.push({ shift_date: date, shift_type: type, status: 'confirmed', held_until: null, origen: 'admin', horario })
+      } else {
+        if (others.get(k)!.includes(userId)) throw new Error('Esa persona ya está en esa guardia')
+        others.get(k)!.push(userId)
+        if (horario) horarios.set(`${k}|${userId}`, horario)
+      }
+      agregados.add(`${k}|${userId}`)
+      emit(k)
+    },
+    async adminQuitar(userId, date, type) {
+      await wait(200)
+      const k = key(date, type)
+      if (userId === MI_ID) {
+        mine = mine.map((m) => (m.status === 'confirmed' && key(m.shift_date, m.shift_type) === k
+          ? { ...m, status: 'cancelled', funcion: null, cancelado_at: new Date().toISOString() } : m))
+      } else {
+        others.set(k, others.get(k)!.filter((n) => n !== userId))
+      }
+      const f = funciones.get(k)
+      if (f) for (const fn of ['encargado', 'ayudante'] as Funcion[]) if (f[fn] === userId) delete f[fn]
+      emit(k)
+    },
+    async adminMover(userId, from, to) {
+      const h = userId === MI_ID
+        ? mine.find((m) => m.status === 'confirmed' && m.shift_date === from.date && m.shift_type === from.type)?.horario ?? null
+        : horarios.get(`${key(from.date, from.type)}|${userId}`) ?? null
+      if (taken(key(to.date, to.type)) >= MAX_POR_GUARDIA) throw new Error('Esa guardia ya está completa')
+      await this.adminQuitar(userId, from.date, from.type)
+      await this.adminAgregar(userId, to.date, to.type, h)
+    },
+    async adminSetHorario(userId, date, type, horario) {
+      await wait(150)
+      const k = key(date, type)
+      if (userId === MI_ID) mine = mine.map((m) => (m.status === 'confirmed' && key(m.shift_date, m.shift_type) === k ? { ...m, horario } : m))
+      else if (horario) horarios.set(`${k}|${userId}`, horario)
+      else horarios.delete(`${k}|${userId}`)
+    },
+    async extras(m) {
+      const choferes = new Map<string, Asignado>()
+      const oficiales = new Map<string, Asignado>()
+      monthDays(m).forEach((d, i) => {
+        ;(['dia', 'noche'] as ShiftType[]).forEach((t) => {
+          const c = choferCambio.get(key(d, t))
+          const base = CHOFERES[i % 3]
+          if (!c) choferes.set(key(d, t), { id: base.id, nombre: base.nombre, manual: false })
+          else if ('nombre' in c) choferes.set(key(d, t), { id: null, nombre: c.nombre, manual: true })
+          else choferes.set(key(d, t), { id: c.id, nombre: CHOFERES.find((x) => x.id === c.id)?.nombre ?? '', manual: true })
+        })
+        ;(['dia', 'noche'] as ShiftType[]).forEach((t) => {
+          const manual = oficialCambio.get(key(d, t))
+          const semana = Math.floor((2 * (i + weekdayIndex(monthDays(m)[0])) + (t === 'noche' ? 1 : 0) - 1) / 14)
+          const o = OFICIALES.find((x) => x.id === manual) ?? OFICIALES[((semana % OFICIALES.length) + OFICIALES.length) % OFICIALES.length]
+          oficiales.set(key(d, t), { id: o.id, nombre: o.nombre, manual: manual !== undefined })
+        })
+      })
+      return { choferes, oficiales }
+    },
+    async listas() {
+      return { choferes: CHOFERES, oficiales: OFICIALES }
+    },
+    async setChofer(date, type, cambio) {
+      await wait(150)
+      if (cambio === null) choferCambio.delete(key(date, type))
+      else choferCambio.set(key(date, type), cambio)
+    },
+    async setOficial(fecha, type, id, alcance) {
+      await wait(150)
+      const afectados = alcance === 'guardia' ? [key(fecha, type)] : [key(fecha, 'dia'), key(fecha, 'noche')]
+      for (const k of afectados) {
+        if (id === null) oficialCambio.delete(k)
+        else oficialCambio.set(k, id)
+      }
+    },
+    async listApertura() {
+      return [...apertura]
+    },
+    async setPermisoApertura(userId, si) {
+      await wait(150)
+      if (si) apertura.add(userId)
+      else apertura.delete(userId)
     },
   }
 }

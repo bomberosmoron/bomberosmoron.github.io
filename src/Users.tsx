@@ -22,6 +22,7 @@ export default function Users({ miRol, miEmail, onBack }: { miRol: Rol; miEmail:
   const [busy, setBusy] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null)
   const esSuper = miRol === 'super'
+  const [apertura, setApertura] = useState<Set<string>>(new Set())
 
   const load = useCallback(async () => {
     setError('')
@@ -33,7 +34,8 @@ export default function Users({ miRol, miEmail, onBack }: { miRol: Rol; miEmail:
   }, [])
   useEffect(() => {
     load()
-  }, [load])
+    if (esSuper) api.listApertura().then((l) => setApertura(new Set(l))).catch(() => {})
+  }, [load, esSuper])
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 4000)
@@ -238,6 +240,28 @@ export default function Users({ miRol, miEmail, onBack }: { miRol: Rol; miEmail:
                     )
                   })}
                 </ul>
+                {esSuper && sel.apps.guardias && (
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={apertura.has(sel.id)}
+                      disabled={busy !== null}
+                      onChange={(e) => {
+                        const si = e.target.checked
+                        run(`${sel.id}|apertura`, async () => {
+                          await api.setPermisoApertura(sel.id, si)
+                          setApertura((prev) => {
+                            const n = new Set(prev)
+                            if (si) n.add(sel.id)
+                            else n.delete(sel.id)
+                            return n
+                          })
+                        }, si ? `${nombreDe(sel)} ahora puede abrir y cerrar la anotación de Guardias.` : `${nombreDe(sel)} ya no puede abrir ni cerrar la anotación.`)
+                      }}
+                    />
+                    Puede abrir y cerrar la anotación de Guardias
+                  </label>
+                )}
                 {sel.estado === 'pendiente' && Object.keys(sel.apps).length === 0 && (
                   <p className="muted small">Elegí al menos una app antes de aprobar, así ya puede usarla al entrar.</p>
                 )}

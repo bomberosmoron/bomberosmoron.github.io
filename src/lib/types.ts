@@ -7,9 +7,57 @@ export type Funcion = 'encargado' | 'ayudante'
 export interface Mine {
   shift_date: string // YYYY-MM-DD
   shift_type: ShiftType
-  status: 'held' | 'confirmed'
+  status: 'held' | 'confirmed' | 'cancelled'
   held_until: string | null
   funcion?: Funcion | null
+  /** 'admin': la cargó un administrador */
+  origen?: 'usuario' | 'admin'
+  horario?: string | null
+  cancelado_at?: string | null
+}
+
+/** Estado de la anotación del mes */
+export interface GuardiasEstado {
+  mes: string // YYYY-MM-01
+  abierta: boolean
+  puede_abrir: boolean
+  es_admin: boolean
+}
+
+/** Chofer de una guardia u oficial de una semana, según la rotación o un cambio a mano */
+export interface Asignado {
+  id: number | null
+  nombre: string | null
+  manual: boolean
+}
+
+export interface Extras {
+  choferes: Map<string, Asignado> // key(fecha, franja)
+  oficiales: Map<string, Asignado> // key(fecha, franja): la semana empieza el domingo en la nocturna
+}
+
+export interface ListaItem {
+  id: number
+  nombre: string
+  /** Chofer suplente: no entra en la rotación */
+  suplente?: boolean
+}
+
+/** Guardias en que soy oficial de semana */
+export interface DiaOficial {
+  fecha: string
+  shift_type: ShiftType
+  semana_inicio: string
+  semana_num: number
+}
+
+export type AlcanceOficial = 'guardia' | 'dia' | 'semana'
+
+export interface Persona {
+  user_id: string
+  nombre: string
+  legajo: string | null
+  dependencia: string | null
 }
 
 export interface Count {
@@ -29,6 +77,8 @@ export interface CalEntry {
   user_id: string
   nombre: string // "Apellido I."
   funcion: Funcion | null
+  horario: string | null
+  origen: 'usuario' | 'admin'
 }
 
 export type Dependencia = 'CM' | 'Dto 1' | 'Dto 2'
@@ -166,8 +216,12 @@ export interface Api {
   subscribeCounts(cb: (c: Count) => void): () => void
   hold(date: string, type: ShiftType): Promise<string>
   release(date: string, type: ShiftType): Promise<void>
-  confirm(): Promise<Shift[]>
+  /** horarios: key(fecha, franja) -> texto libre */
+  confirm(horarios: Record<string, string>): Promise<Shift[]>
   sendReport(): Promise<void>
+  guardiasEstado(): Promise<GuardiasEstado>
+  setAbierta(abierta: boolean): Promise<void>
+  misDiasOficial(): Promise<DiaOficial[]>
 
   legajoDisponible(legajo: string): Promise<boolean>
   myProfile(): Promise<MiPerfil>
@@ -195,4 +249,20 @@ export interface Api {
   habilitarATodos(app: AppId): Promise<number>
   /** userId null quita esa función de la guardia */
   setFuncion(date: string, type: ShiftType, funcion: Funcion, userId: string | null): Promise<void>
+
+  // Cambios del administrador de Guardias
+  personas(): Promise<Persona[]>
+  adminAgregar(userId: string, date: string, type: ShiftType, horario: string | null): Promise<void>
+  adminQuitar(userId: string, date: string, type: ShiftType): Promise<void>
+  adminMover(userId: string, from: { date: string; type: ShiftType }, to: { date: string; type: ShiftType }): Promise<void>
+  adminSetHorario(userId: string, date: string, type: ShiftType, horario: string | null): Promise<void>
+  extras(month: string): Promise<Extras>
+  listas(): Promise<{ choferes: ListaItem[]; oficiales: ListaItem[] }>
+  /** Otro chofer de la lista (id) o un nombre escrito a mano. null: vuelve a la rotación */
+  setChofer(date: string, type: ShiftType, cambio: { id: number } | { nombre: string } | null): Promise<void>
+  /** Oficial de una guardia, del día o de toda su semana. id null: vuelve a la rotación */
+  setOficial(fecha: string, type: ShiftType, id: number | null, alcance: AlcanceOficial): Promise<void>
+  /** Permiso de abrir y cerrar la anotación (lo da el superusuario) */
+  listApertura(): Promise<string[]>
+  setPermisoApertura(userId: string, si: boolean): Promise<void>
 }
