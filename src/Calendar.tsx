@@ -14,6 +14,8 @@ const ROLES: { label: string; cls: string; kind: Kind }[] = [
   { label: 'Ayte. Guardia', cls: 'r-ayte', kind: 'ayte' },
   { label: 'Chofer', cls: 'r-chofer', kind: 'chofer' },
 ]
+// Filas de "Personal de Guardia" por semana: 9 fijas (crecen solo si una guardia tiene más)
+const FILAS_PERSONAL = 9
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const TYPES: ShiftType[] = ['dia', 'noche']
 const FUNCION_NOMBRE: Record<Funcion, string> = { encargado: 'Encargado', ayudante: 'Ayudante' }
@@ -115,7 +117,7 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
   }, [month, entries, byShift])
 
   const filasPersonal = (week: (string | null)[]) =>
-    Math.max(5, ...week.flatMap((d) => (d ? TYPES.map((t) => byShift.get(key(d, t))?.personal.length ?? 0) : [0])))
+    Math.max(FILAS_PERSONAL, ...week.flatMap((d) => (d ? TYPES.map((t) => byShift.get(key(d, t))?.personal.length ?? 0) : [0])))
 
   const totalFilas = 3 + weeks.reduce((n, w) => n + 1 + ROLES.length + filasPersonal(w), 0)
   // Alto de fila para que todo entre en una hoja A4 apaisada (≈196 mm útiles)
