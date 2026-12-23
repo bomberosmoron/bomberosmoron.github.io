@@ -720,3 +720,19 @@ a.btn { display: grid; place-items: center; text-decoration: none; color: var(--
 @media screen { .planilla td.manual .cell-btn::after { content: ' ✎'; opacity: 0.55; font-size: 0.85em; } }
 /* Horario al lado del nombre, en la columna chica */
 .planilla td.p-side.hh { font-weight: 700; text-align: center; overflow: hidden; white-space: nowrap; }
+
+/* Agregar personal desde la planilla (casillero vacío y panel) */
+@media screen {
+  .planilla td.p-name.libre:hover .cell-btn::before { content: '+ Agregar'; color: #1d4ed8; font-weight: 700; }
+  .planilla td.p-name.libre.abierta .cell-btn::before { content: '+ Agregar'; color: #1d4ed8; font-weight: 700; }
+}
+.ag-tabs { display: flex; gap: 4px; border-bottom: 1.5px solid var(--line); }
+.ag-tabs button { all: unset; cursor: pointer; padding: 8px 12px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1.5px; }
+.ag-tabs button.on { color: var(--ink); border-bottom-color: var(--red); }
+.ag-tabs button:focus-visible { outline: 2px solid var(--ayte, #1d4ed8); }
+.ag-res { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ag-res button { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 8px; }
+.ag-res button span { grid-column: 1; color: var(--muted); font-size: 0.88rem; }
+.ag-res button em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-style: normal; font-size: 0.75rem; font-weight: 700; color: #8a4b00; background: #fff0d9; border-radius: 999px; padding: 2px 8px; }
+.ag-res button.sel { border-color: var(--red); background: var(--red-soft); }
+.ag-res button:focus-visible { outline: 2px solid #1d4ed8; }

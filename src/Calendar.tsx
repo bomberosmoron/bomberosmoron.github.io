@@ -246,7 +246,7 @@ export default function Calendar({ onBack }: { onBack: () => void }) {
                             ? openOf && key(openOf.fecha, openOf.type) === k
                             : open && key(open.date, open.type) === k
                           return [
-                            <td key={`${i}${t}n`} className={`p-name ${falta ? 'falta' : ''} ${abierta ? 'abierta' : ''} ${asignado?.manual ? 'manual' : ''}`}>
+                            <td key={`${i}${t}n`} className={`p-name ${falta ? 'falta' : ''} ${abierta ? 'abierta' : ''} ${asignado?.manual ? 'manual' : ''} ${row.kind === 'pers' && !name ? 'libre' : ''}`}>
                               <button
                                 className="cell-btn"
                                 tabIndex={row.kind === 'enc' || row.kind === 'of' ? 0 : -1}
@@ -326,13 +326,20 @@ function PanelGuardia({
   const [agregar, setAgregar] = useState('')
   const [filtro, setFiltro] = useState('')
   const [horarioNuevo, setHorarioNuevo] = useState('')
+  const [modo, setModo] = useState<'buscar' | 'mano'>('buscar')
+  const [manual, setManual] = useState('')
   const [horarios, setHorarios] = useState<Record<string, string>>({})
   const [mover, setMover] = useState<Record<string, string>>({})
   const gente = g?.all ?? []
   const completa = gente.length >= MAX_POR_GUARDIA
   const yaEstan = new Set(gente.map((p) => p.user_id))
   const term = filtro.trim().toLowerCase()
-  const candidatos = personas.filter((p) => !yaEstan.has(p.user_id) && (!term || `${p.nombre} ${p.legajo ?? ''}`.toLowerCase().includes(term)))
+  const sinAcento = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  // Con números busca por legajo (sin el 147/: "320" encuentra 147/320); con letras, por apellido
+  const numero = term.replace(/^147\//, '')
+  const esLegajo = /^\d+$/.test(numero)
+  const candidatos = personas.filter((p) => !yaEstan.has(p.user_id) && term !== '' &&
+    (esLegajo ? (p.legajo ?? '').replace(/^147\//, '').replace(/^0+/, '').startsWith(numero.replace(/^0+/, '') || '0') : sinAcento(p.nombre).includes(sinAcento(term))))
   const destinos = monthDays(month).flatMap((d) => TYPES.map((t) => ({ k: key(d, t), d, t }))).filter((x) => !(x.d === date && x.t === type))
 
   return (
@@ -360,7 +367,7 @@ function PanelGuardia({
                 <li key={p.user_id}>
                   <span className={`pick-name ${p.funcion ?? ''}`}>
                     {p.nombre}
-                    {p.origen === 'admin' && <span className="tag">Cargado por admin</span>}
+                    {p.manual ? <span className="tag">Escrito a mano</span> : p.origen === 'admin' && <span className="tag">Cargado por admin</span>}
                   </span>
                   <span className="pick-funcs">
                     {(['encargado', 'ayudante'] as Funcion[]).map((f) => {
@@ -398,7 +405,9 @@ function PanelGuardia({
                       </button>
                     )}
                     <button className="btn small-btn danger" disabled={busy !== null}
-                      onClick={() => window.confirm(`¿Quitar a ${p.nombre} de esta guardia? En su resumen va a figurar como cancelada.`)
+                      onClick={() => window.confirm(p.manual
+                        ? `¿Quitar a ${p.nombre} de esta guardia? Se borra de la planilla.`
+                        : `¿Quitar a ${p.nombre} de esta guardia? En su resumen va a figurar como cancelada.`)
                         && run(`q|${p.user_id}`, () => api.adminQuitar(p.user_id, date, type), `${p.nombre} quedó fuera de la guardia.`)}>
                       Quitar
                     </button>
@@ -416,18 +425,54 @@ function PanelGuardia({
             <p className="muted small">La guardia está completa.</p>
           ) : (
             <>
-              <input type="search" placeholder="Buscar por apellido o legajo" value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Buscar persona" />
-              <select value={agregar} onChange={(e) => setAgregar(e.target.value)} aria-label="Persona a agregar" size={Math.min(6, Math.max(2, candidatos.length))}>
-                {candidatos.map((p) => <option key={p.user_id} value={p.user_id}>{p.nombre}{p.legajo ? ` · ${p.legajo}` : ''}{p.dependencia ? ` · ${p.dependencia}` : ''}</option>)}
-              </select>
+              <div className="ag-tabs" role="tablist">
+                <button role="tab" aria-selected={modo === 'buscar'} className={modo === 'buscar' ? 'on' : ''} onClick={() => setModo('buscar')}>Buscar en la plataforma</button>
+                <button role="tab" aria-selected={modo === 'mano'} className={modo === 'mano' ? 'on' : ''} onClick={() => setModo('mano')}>Escribir a mano</button>
+              </div>
+              {modo === 'buscar' ? (
+                <>
+                  <input type="search" placeholder="Apellido o número de legajo (ej. Gómez o 320)" value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Buscar persona por apellido o legajo" autoFocus />
+                  {term ? (
+                    candidatos.length === 0 ? (
+                      <p className="muted small">No hay nadie registrado con "{filtro}". Podés escribirlo a mano.</p>
+                    ) : (
+                      <ul className="ag-res" role="listbox" aria-label="Resultados">
+                        {candidatos.slice(0, 6).map((p) => (
+                          <li key={p.user_id}>
+                            <button role="option" aria-selected={agregar === p.user_id} className={agregar === p.user_id ? 'sel' : ''} onClick={() => setAgregar(p.user_id)}>
+                              <strong>{p.nombre}</strong>
+                              <span>{p.legajo ?? 'sin legajo'}{p.dependencia ? ` · ${p.dependencia}` : ''}</span>
+                            </button>
+                          </li>
+                        ))}
+                        {candidatos.length > 6 && <li className="muted small">y {candidatos.length - 6} más: escribí algo más para achicar la búsqueda.</li>}
+                      </ul>
+                    )
+                  ) : (
+                    <p className="muted small">Busca entre todas las cuentas activas de la plataforma.</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <input value={manual} maxLength={40} placeholder="Apellido e inicial (ej. Pérez J.)" aria-label="Nombre de la persona" onChange={(e) => setManual(e.target.value)} autoFocus />
+                  <p className="muted small">Para alguien que no tiene cuenta. Ocupa un lugar y aparece en la planilla como cualquier otro.</p>
+                </>
+              )}
               <span className="pick-row">
                 <input className="h-input" value={horarioNuevo} maxLength={20} placeholder="Horario (opcional)" aria-label="Horario de la persona a agregar"
                   onChange={(e) => setHorarioNuevo(e.target.value)} />
-                <button className="btn primary small-btn" disabled={!agregar || busy !== null}
+                <button className="btn primary small-btn" disabled={(modo === 'buscar' ? !agregar : manual.trim().length < 2) || busy !== null}
                   onClick={() => {
-                    const p = personas.find((x) => x.user_id === agregar)
-                    run('agregar', () => api.adminAgregar(agregar, date, type, horarioNuevo.trim() || null), `${p?.nombre ?? 'La persona'} quedó agregada.`)
-                    setAgregar('')
+                    if (modo === 'buscar') {
+                      const p = personas.find((x) => x.user_id === agregar)
+                      run('agregar', () => api.adminAgregar(agregar, date, type, horarioNuevo.trim() || null), `${p?.nombre ?? 'La persona'} quedó agregada.`)
+                      setAgregar('')
+                    } else {
+                      const n = manual.trim()
+                      run('agregar', () => api.adminAgregarManual(n, date, type, horarioNuevo.trim() || null), `${n} quedó agregado a mano.`)
+                      setManual('')
+                    }
+                    setFiltro('')
                     setHorarioNuevo('')
                   }}>
                   Agregar
