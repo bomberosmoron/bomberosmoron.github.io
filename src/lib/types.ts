@@ -58,6 +58,8 @@ export interface Persona {
   nombre: string
   legajo: string | null
   dependencia: string | null
+  /** Tiene la app Guardias habilitada */
+  acceso?: boolean
 }
 
 export interface Count {
@@ -79,6 +81,8 @@ export interface CalEntry {
   funcion: Funcion | null
   horario: string | null
   origen: 'usuario' | 'admin'
+  /** Nombre escrito a mano por un administrador (persona sin cuenta) */
+  manual?: boolean
 }
 
 export type Dependencia = 'CM' | 'Dto 1' | 'Dto 2'
@@ -253,6 +257,8 @@ export interface Api {
   // Cambios del administrador de Guardias
   personas(): Promise<Persona[]>
   adminAgregar(userId: string, date: string, type: ShiftType, horario: string | null): Promise<void>
+  /** Persona sin cuenta, escrita a mano */
+  adminAgregarManual(nombre: string, date: string, type: ShiftType, horario: string | null): Promise<void>
   adminQuitar(userId: string, date: string, type: ShiftType): Promise<void>
   adminMover(userId: string, from: { date: string; type: ShiftType }, to: { date: string; type: ShiftType }): Promise<void>
   adminSetHorario(userId: string, date: string, type: ShiftType, horario: string | null): Promise<void>

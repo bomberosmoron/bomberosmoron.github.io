@@ -164,11 +164,23 @@ function supabaseApi(url: string, anonKey: string): Api {
       fail((await sb.rpc('set_app_access', { p_user: userId, p_app: app, p_rol: rol })).error)
     },
     async loadCalendar(month) {
-      const { data, error } = await sb.rpc('calendar_month', { p_month: month })
-      fail(error)
-      return (data ?? []) as CalEntry[]
+      const [cal, man] = await Promise.all([
+        sb.rpc('calendar_month', { p_month: month }),
+        sb.rpc('guardias_manuales_mes', { p_month: month }),
+      ])
+      fail(cal.error)
+      fail(man.error)
+      // Los escritos a mano (sin cuenta) llegan con un id propio: "manual:<id>"
+      const manuales: CalEntry[] = ((man.data ?? []) as { id: number; shift_date: string; shift_type: ShiftType; nombre: string; horario: string | null; funcion: Funcion | null }[])
+        .map((m) => ({ shift_date: m.shift_date, shift_type: m.shift_type, user_id: `manual:${m.id}`, nombre: m.nombre, funcion: m.funcion, horario: m.horario, origen: 'admin', manual: true }))
+      return [...((cal.data ?? []) as CalEntry[]), ...manuales]
+        .sort((a, b) => (a.shift_date + a.shift_type).localeCompare(b.shift_date + b.shift_type) || a.nombre.localeCompare(b.nombre, 'es'))
     },
     async setFuncion(date, type, funcion, userId) {
+      if (userId?.startsWith('manual:')) {
+        fail((await sb.rpc('set_funcion_manual', { p_id: Number(userId.slice(7)), p_funcion: funcion })).error)
+        return
+      }
       fail((await sb.rpc('set_funcion', { p_date: date, p_type: type, p_funcion: funcion, p_user: userId })).error)
     },
     async personas() {
@@ -179,15 +191,30 @@ function supabaseApi(url: string, anonKey: string): Api {
     async adminAgregar(userId, date, type, horario) {
       fail((await sb.rpc('admin_agregar', { p_user: userId, p_date: date, p_type: type, p_horario: horario })).error)
     },
+    async adminAgregarManual(nombre, date, type, horario) {
+      fail((await sb.rpc('admin_agregar_manual', { p_nombre: nombre, p_date: date, p_type: type, p_horario: horario })).error)
+    },
     async adminQuitar(userId, date, type) {
+      if (userId.startsWith('manual:')) {
+        fail((await sb.rpc('admin_quitar_manual', { p_id: Number(userId.slice(7)) })).error)
+        return
+      }
       fail((await sb.rpc('admin_quitar', { p_user: userId, p_date: date, p_type: type })).error)
     },
     async adminMover(userId, from, to) {
+      if (userId.startsWith('manual:')) {
+        fail((await sb.rpc('admin_mover_manual', { p_id: Number(userId.slice(7)), p_to_date: to.date, p_to_type: to.type })).error)
+        return
+      }
       fail((await sb.rpc('admin_mover', {
         p_user: userId, p_from_date: from.date, p_from_type: from.type, p_to_date: to.date, p_to_type: to.type,
       })).error)
     },
     async adminSetHorario(userId, date, type, horario) {
+      if (userId.startsWith('manual:')) {
+        fail((await sb.rpc('admin_set_horario_manual', { p_id: Number(userId.slice(7)), p_horario: horario })).error)
+        return
+      }
       fail((await sb.rpc('admin_set_horario', { p_user: userId, p_date: date, p_type: type, p_horario: horario })).error)
     },
     async extras(month) {
@@ -621,7 +648,7 @@ function demoApi(): Api {
       for (const k of slots) {
         const [shift_date, shift_type] = k.split('|') as [string, ShiftType]
         const f = funciones.get(k) ?? {}
-        const people = others.get(k)!.map((n) => ({ id: n, nombre: n, horario: horarios.get(`${k}|${n}`) ?? null }))
+        const people = others.get(k)!.map((n) => ({ id: n, nombre: n.replace(/^manual:/, ''), horario: horarios.get(`${k}|${n}`) ?? null }))
         const yo = mine.find((m) => m.status === 'confirmed' && key(m.shift_date, m.shift_type) === k)
         if (yo) people.push({ id: MI_ID, nombre: miNombre, horario: yo.horario ?? null })
         people
@@ -630,7 +657,7 @@ function demoApi(): Api {
             out.push({
               shift_date, shift_type, user_id: p.id, nombre: p.nombre,
               funcion: f.encargado === p.id ? 'encargado' : f.ayudante === p.id ? 'ayudante' : null,
-              horario: p.horario, origen: agregados.has(`${k}|${p.id}`) ? 'admin' : 'usuario',
+              horario: p.horario, origen: agregados.has(`${k}|${p.id}`) ? 'admin' : 'usuario', manual: p.id.startsWith('manual:'),
             }),
           )
       }
@@ -742,8 +769,20 @@ function demoApi(): Api {
       return out
     },
     async personas() {
-      return [{ user_id: MI_ID, nombre: miNombre, legajo: '147/1', dependencia: 'CM' }, ...DEMO_PERSONAL.map((n, i) => ({ user_id: n, nombre: n, legajo: `147/${300 + i}`, dependencia: 'CM' }))]
+      const deps = ['CM', 'CM', 'Dto 1', 'CM', 'Dto 2']
+      return [{ user_id: MI_ID, nombre: miNombre, legajo: '147/1', dependencia: 'CM', acceso: true },
+        ...DEMO_PERSONAL.map((n, i) => ({ user_id: n, nombre: n, legajo: `147/${300 + i * 7}`, dependencia: deps[i % 5], acceso: i % 9 !== 4 }))]
         .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    },
+    async adminAgregarManual(nombre, date, type, horario) {
+      await wait(200)
+      const k = key(date, type)
+      if (taken(k) >= MAX_POR_GUARDIA) throw new Error('Esa guardia ya está completa')
+      const id = `manual:${nombre}`
+      others.get(k)!.push(id)
+      if (horario) horarios.set(`${k}|${id}`, horario)
+      agregados.add(`${k}|${id}`)
+      emit(k)
     },
     async adminAgregar(userId, date, type, horario) {
       await wait(200)
